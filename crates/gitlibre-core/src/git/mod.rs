@@ -1,6 +1,7 @@
 mod blame;
 mod branches;
 mod identity;
+mod ignore;
 mod log;
 mod merge;
 pub(crate) mod session;
@@ -17,6 +18,7 @@ pub use branches::{
     list_local_branches_for_remote, list_remote_branches,
 };
 pub use identity::{CommitIdentity, read_commit_identity};
+pub use ignore::{GitignoreTarget, add_to_gitignore};
 pub use log::{CommitInfo, list_commits, list_file_commits};
 pub use merge::{MergeOutcome, merge_local_branch};
 pub use show::{

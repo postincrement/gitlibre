@@ -292,6 +292,18 @@ export async function stopTrackingPaths(
   return invoke<void>("stop_tracking_paths", { id, paths });
 }
 
+export interface GitignoreTarget {
+  path: string;
+  directory: boolean;
+}
+
+export async function addToGitignore(
+  id: RepositoryId,
+  targets: GitignoreTarget[],
+): Promise<void> {
+  return invoke<void>("add_to_gitignore", { id, targets });
+}
+
 export async function resolveRepositoryFilePath(
   id: RepositoryId,
   path: string,
@@ -386,6 +398,18 @@ export async function listWorkspaceStatuses(
   workspaceId: WorkspaceId,
 ): Promise<RepoStatus[]> {
   return invoke<RepoStatus[]>("list_workspace_statuses", { workspaceId });
+}
+
+export interface RepoIcon {
+  repositoryId: RepositoryId;
+  mimeType: string;
+  base64: string;
+}
+
+export async function listWorkspaceRepositoryIcons(
+  workspaceId: WorkspaceId,
+): Promise<RepoIcon[]> {
+  return invoke<RepoIcon[]>("list_workspace_repository_icons", { workspaceId });
 }
 
 export async function fetchRepository(id: RepositoryId): Promise<void> {

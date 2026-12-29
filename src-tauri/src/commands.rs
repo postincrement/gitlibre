@@ -6,12 +6,12 @@ use crate::dto::{
 use crate::state::{AppState, LiveRepoState};
 use gitlibre_core::{
     Account, AccountId, AuthKind, BranchInfo, ChangeArea, CommitIdentity, CommitOptions, CoreError,
-    GitAuth, MergeOutcome, RemoteAccount, RemoteAuthSet, RepositoryId, StashEntry, WorkspaceId,
-    apply_stash, checkout_revision, commit_index, create_branch_at, create_tag_at,
-    detect_repo_account, detect_repo_account_from_remote, discard_paths, drop_stash,
-    inspect_repository, list_local_branches_for_remote, list_stashes, merge_local_branch,
-    pop_stash, push_current_branch, remove_paths, resolve_repo_path, save_stash, stage_paths,
-    stop_tracking_paths, unstage_paths,
+    GitAuth, GitignoreTarget, MergeOutcome, RemoteAccount, RemoteAuthSet, RepositoryId, StashEntry,
+    WorkspaceId, add_to_gitignore, apply_stash, checkout_revision, commit_index, create_branch_at,
+    create_tag_at, detect_repo_account, detect_repo_account_from_remote, discard_paths, drop_stash,
+    find_repo_icon, inspect_repository, list_local_branches_for_remote, list_stashes,
+    merge_local_branch, pop_stash, push_current_branch, remove_paths, resolve_repo_path,
+    save_stash, stage_paths, stop_tracking_paths, unstage_paths,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
@@ -1017,6 +1017,27 @@ pub async fn stop_tracking_repository_paths(
         .await
 }
 
+#[tauri::command(rename = "add_to_gitignore")]
+pub async fn add_repository_gitignore_entries(
+    id: RepositoryId,
+    targets: Vec<GitignoreTarget>,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    let path = repo_path(&state, id)?;
+    state
+        .coordinator
+        .with_repo_lock(&path, || {
+            let path = path.clone();
+            let targets = targets.clone();
+            async move {
+                add_to_gitignore(&path, &targets)
+                    .await
+                    .map_err(AppErrorDto::from)
+            }
+        })
+        .await
+}
+
 #[tauri::command]
 pub fn resolve_repository_file_path(
     id: RepositoryId,
@@ -1266,6 +1287,45 @@ pub fn watch_repository(
 pub fn unwatch_repository(id: Option<RepositoryId>, state: State<'_, AppState>) -> CmdResult<()> {
     crate::watch::stop_watch(&state, id);
     Ok(())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoIconDto {
+    pub repository_id: RepositoryId,
+    pub mime_type: String,
+    pub base64: String,
+}
+
+#[tauri::command]
+pub async fn list_workspace_repository_icons(
+    workspace_id: WorkspaceId,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<RepoIconDto>> {
+    let repos: Vec<_> = {
+        let store = lock_store(&state)?;
+        store
+            .repositories_in_workspace(workspace_id)
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+
+    use base64::Engine;
+    let mut out = Vec::new();
+    for repo in repos {
+        if let Some(icon) = find_repo_icon(&repo.path)
+            .await
+            .map_err(AppErrorDto::from)?
+        {
+            out.push(RepoIconDto {
+                repository_id: repo.id,
+                mime_type: icon.mime_type,
+                base64: base64::engine::general_purpose::STANDARD.encode(icon.bytes),
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[tauri::command]

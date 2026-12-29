@@ -10,6 +10,7 @@ pub mod git;
 pub mod ids;
 pub mod models;
 pub mod pull;
+pub mod repo_icon;
 pub mod secrets;
 pub mod ssh_config;
 pub mod store;
@@ -26,10 +27,10 @@ pub use error::{CoreError, CoreResult, ErrorCode};
 pub use fetch::{FetchCoordinator, FetchOutcome, FetchProgress, WorkspaceFetchSummary};
 pub use git::{
     BlameLine, BranchInfo, ChangeArea, CommitFileChange, CommitIdentity, CommitInfo, CommitOptions,
-    FileBytesPair, MergeOutcome, RemoteInfo, RepoInspection, RepoWatchRoots, StashEntry,
-    UNCOMMITTED_COMMIT_ID, WorkingTreeStatus, apply_stash, blame_file, checkout_revision,
-    classify_repo_changes, commit_index, create_branch_at, create_tag_at, discard_paths,
-    drop_stash, get_commit_file_bytes_pair, get_commit_file_diff,
+    FileBytesPair, GitignoreTarget, MergeOutcome, RemoteInfo, RepoInspection, RepoWatchRoots,
+    StashEntry, UNCOMMITTED_COMMIT_ID, WorkingTreeStatus, add_to_gitignore, apply_stash,
+    blame_file, checkout_revision, classify_repo_changes, commit_index, create_branch_at,
+    create_tag_at, discard_paths, drop_stash, get_commit_file_bytes_pair, get_commit_file_diff,
     get_commit_file_diff_with_old_path, inspect_repository, list_commit_files, list_commits,
     list_file_commits, list_local_branches, list_local_branches_for_remote, list_remote_branches,
     list_stashes, merge_local_branch, pop_stash, push_current_branch, read_commit_identity,
@@ -42,6 +43,7 @@ pub use models::{
     Workspace,
 };
 pub use pull::{PullOutcome, list_conflicted_paths};
+pub use repo_icon::{RepoIcon, find_repo_icon};
 pub use secrets::{KeyringSecretStore, MemorySecretStore, SecretStore};
 pub use ssh_config::{ResolvedSshHost, SshConfigFile, resolve_alias};
 pub use store::ConfigStore;

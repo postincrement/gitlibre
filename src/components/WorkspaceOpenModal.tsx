@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import gitlibreIcon from "../assets/gitlibre-icon.png";
 import type { Workspace, WorkspaceId } from "../types/models";
 import { formatError } from "../lib/formatError";
 
@@ -78,17 +79,7 @@ export function WorkspaceOpenModal({
       <div className="relative z-10 grid w-full max-w-4xl grid-cols-1 gap-10 px-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-16 md:px-12">
         <section className="flex flex-col justify-center">
           <div className="splash-mark mb-6" aria-hidden>
-            <svg viewBox="0 0 40 40" className="h-11 w-11" fill="none">
-              <rect width="40" height="40" rx="10" className="fill-accent/20" />
-              <path
-                d="M12 28V12h5.2c3.4 0 5.5 1.9 5.5 4.7 0 1.9-1 3.3-2.7 4l3.5 7.3h-4.2l-3.1-6.7H16V28H12Zm4-10.2h1.3c1.5 0 2.3-.7 2.3-1.9s-.8-1.8-2.3-1.8H16v3.7Z"
-                className="fill-accent"
-              />
-              <path
-                d="M26.5 28.2c-2.9 0-4.8-1.9-4.8-4.7V12h3.8v11.2c0 1.2.7 1.9 1.8 1.9.5 0 1-.1 1.4-.3l.6 3c-.7.3-1.6.4-2.8.4Z"
-                className="fill-ink"
-              />
-            </svg>
+            <img src={gitlibreIcon} alt="" className="h-14 w-14" />
           </div>
 
           <h1 className="splash-brand text-4xl font-semibold tracking-tight text-ink md:text-5xl">

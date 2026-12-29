@@ -63,6 +63,10 @@ import { DiffView } from "./DiffView";
 import { FileAnnotateDialog } from "./FileAnnotateDialog";
 import { FileHistoryDialog } from "./FileHistoryDialog";
 import { VerticalSplitHandle } from "./VerticalSplitHandle";
+import {
+  gitignoreMenuChoices,
+  type GitignoreMenuTarget,
+} from "../lib/gitignore";
 
 interface FileMenuState {
   x: number;
@@ -734,6 +738,19 @@ export function CommitFilesPane({
     await runMutation(() => api.stopTrackingPaths(repositoryId, paths));
   }
 
+  async function addSelectedToGitignore(targets: GitignoreMenuTarget[]) {
+    if (targets.length === 0) return;
+    await runMutation(() =>
+      api.addToGitignore(
+        repositoryId,
+        targets.map((target) => ({
+          path: target.path,
+          directory: target.directory,
+        })),
+      ),
+    );
+  }
+
   if (!commit) {
     return (
       <div className="flex h-full items-center justify-center px-4 text-[12px] text-ink-muted">
@@ -1155,6 +1172,10 @@ export function CommitFilesPane({
             setFileMenu(null);
             setPendingFileAction({ kind: "stopTracking", files: targets });
           }}
+          onAddToGitignore={(targets) => {
+            setFileMenu(null);
+            void addSelectedToGitignore(targets);
+          }}
         />
       )}
 
@@ -1321,6 +1342,7 @@ function FileContextMenu({
   onUnstage,
   onRemove,
   onStopTracking,
+  onAddToGitignore,
 }: {
   x: number;
   y: number;
@@ -1338,6 +1360,7 @@ function FileContextMenu({
   onUnstage: () => void;
   onRemove: () => void;
   onStopTracking: () => void;
+  onAddToGitignore: (targets: GitignoreMenuTarget[]) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const multi = files.length > 1;
@@ -1354,6 +1377,12 @@ function FileContextMenu({
   const showAdd = allowMutations && (multi || allNotStaged);
   const showUnstage = allowMutations && (multi || allStaged);
   const showStopTracking = allowMutations && allTracked;
+  const ignoreChoices = gitignoreMenuChoices(files.map((file) => file.path));
+  const showIgnore =
+    allowMutations &&
+    (ignoreChoices.files.length > 0 || ignoreChoices.directories.length > 0);
+  const [ignoreOpen, setIgnoreOpen] = useState(false);
+  const [ignoreSide, setIgnoreSide] = useState<"right" | "left">("right");
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -1385,6 +1414,9 @@ function FileContextMenu({
     }
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
+    setIgnoreSide(
+      left + rect.width + 220 > window.innerWidth - pad ? "left" : "right",
+    );
   }, [x, y]);
 
   return (
@@ -1436,6 +1468,63 @@ function FileContextMenu({
               Stop tracking
             </MenuItem>
           )}
+          {showIgnore && (
+            <div
+              className="relative"
+              onMouseEnter={() => setIgnoreOpen(true)}
+              onMouseLeave={() => setIgnoreOpen(false)}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={ignoreOpen}
+                disabled={busy}
+                className="flex w-full items-center justify-between gap-3 px-2.5 py-1 text-left text-ink hover:bg-surface-overlay disabled:opacity-50"
+                onClick={() => setIgnoreOpen((open) => !open)}
+              >
+                <span>Add to .gitignore</span>
+                <span aria-hidden="true" className="text-ink-muted">
+                  ▸
+                </span>
+              </button>
+              {ignoreOpen && (
+                <div
+                  role="menu"
+                  aria-label="Add to .gitignore"
+                  className={[
+                    "absolute top-0 z-50 max-h-72 min-w-48 max-w-80 overflow-auto rounded-md border border-border bg-surface-raised py-1 shadow-xl shadow-black/40",
+                    ignoreSide === "right" ? "left-full" : "right-full",
+                  ].join(" ")}
+                >
+                  {ignoreChoices.files.length === 1 ? (
+                    <MenuItem
+                      disabled={busy}
+                      onClick={() => onAddToGitignore(ignoreChoices.files)}
+                    >
+                      {ignoreChoices.files[0]!.label}
+                    </MenuItem>
+                  ) : (
+                    <MenuItem
+                      disabled={busy}
+                      onClick={() => onAddToGitignore(ignoreChoices.files)}
+                    >
+                      {`${ignoreChoices.files.length} selected files`}
+                    </MenuItem>
+                  )}
+                  {ignoreChoices.directories.map((dir) => (
+                    <MenuItem
+                      key={dir.path}
+                      disabled={busy}
+                      onClick={() => onAddToGitignore([dir])}
+                    >
+                      {dir.label}
+                    </MenuItem>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -1458,8 +1547,9 @@ function MenuItem({
       type="button"
       role="menuitem"
       disabled={disabled}
+      title={children}
       className={[
-        "block w-full px-2.5 py-1 text-left disabled:opacity-50",
+        "block w-full truncate px-2.5 py-1 text-left disabled:opacity-50",
         danger
           ? "text-danger hover:bg-danger/10"
           : "text-ink hover:bg-surface-overlay",

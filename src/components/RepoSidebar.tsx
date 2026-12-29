@@ -113,12 +113,40 @@ export function RepoSidebar({
   const selectedDirtyCount = selected?.workingTree
     ? dirtyFileCount(selected.workingTree)
     : 0;
+  const [repoIcons, setRepoIcons] = useState<Record<string, string>>({});
+  const iconRefreshKey = statuses
+    .map((repo) => {
+      const dirty = repo.workingTree ? dirtyFileCount(repo.workingTree) : 0;
+      return `${repo.repositoryId}:${repo.path}:${repo.available}:${dirty}`;
+    })
+    .join("|");
+  const showRepoIcons = statuses.some((repo) => Boolean(repoIcons[repo.repositoryId]));
 
   useEffect(() => {
     workspaceIdRef.current = workspaceId;
     setRepoListHeight(loadRepoListHeight(workspaceId));
     setReposPanelStyle(loadReposPanelStyle(workspaceId));
   }, [workspaceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const icons = await api.listWorkspaceRepositoryIcons(workspaceId);
+        if (cancelled) return;
+        const next: Record<string, string> = {};
+        for (const icon of icons) {
+          next[icon.repositoryId] = `data:${icon.mimeType};base64,${icon.base64}`;
+        }
+        setRepoIcons(next);
+      } catch {
+        if (!cancelled) setRepoIcons({});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, iconRefreshKey]);
 
   function toggleReposPanelStyle() {
     const next: ReposPanelStyle =
@@ -323,6 +351,9 @@ export function RepoSidebar({
                 ))}
               </select>
               <span className="pointer-events-none absolute inset-y-0 left-2.5 right-7 flex items-center gap-1 text-[12px]">
+                {showRepoIcons && selected && (
+                  <RepoListIcon src={repoIcons[selected.repositoryId] ?? null} />
+                )}
                 <span className="min-w-0 truncate text-ink">
                   {selected?.displayName}
                 </span>
@@ -375,6 +406,9 @@ export function RepoSidebar({
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex min-w-0 flex-1 items-center gap-1 pr-1">
+                          {showRepoIcons && (
+                            <RepoListIcon src={repoIcons[repo.repositoryId] ?? null} />
+                          )}
                           <div
                             className="min-w-0 truncate font-medium text-ink"
                             title={repoHoverTitle(repo)}
@@ -830,6 +864,46 @@ function RemoteBranchTree({
         );
       })}
     </ul>
+  );
+}
+
+function RepoListIcon({ src }: { src: string | null }) {
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className="size-4 shrink-0 rounded-[3px] object-contain"
+      />
+    );
+  }
+  return <DefaultRepoIcon />;
+}
+
+function DefaultRepoIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="size-4 shrink-0 text-ink-muted"
+      aria-hidden="true"
+    >
+      <rect
+        x="2.25"
+        y="3.25"
+        width="11.5"
+        height="9.5"
+        rx="1.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M2.25 6.25h11.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+    </svg>
   );
 }
 
