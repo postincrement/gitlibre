@@ -45,11 +45,18 @@ export function clampDetailPaneHeight(
   height: number,
   containerHeight: number,
 ): number {
-  const max = Math.max(
+  if (containerHeight <= 0) {
+    return clamp(height, MIN_DETAIL_PANE_HEIGHT, 800);
+  }
+  const handle = 6;
+  const hardMax = Math.max(0, containerHeight - handle);
+  const softMax = Math.max(
     MIN_DETAIL_PANE_HEIGHT,
     containerHeight - MIN_HISTORY_PANE_HEIGHT,
   );
-  return clamp(height, MIN_DETAIL_PANE_HEIGHT, max);
+  const max = Math.min(hardMax, Math.max(softMax, Math.min(height, hardMax)));
+  const min = Math.min(MIN_DETAIL_PANE_HEIGHT, max);
+  return clamp(height, min, max);
 }
 
 const FILES_WIDTH_KEY = "gitlibre.commitFilesListWidth.byWorkspace";
@@ -132,6 +139,30 @@ export function persistCommitInfoHeight(workspaceId: WorkspaceId, height: number
 
 export function clampCommitInfoHeight(height: number): number {
   return clamp(height, MIN_COMMIT_INFO_HEIGHT, MAX_COMMIT_INFO_HEIGHT);
+}
+
+const SPLIT_HANDLE_HEIGHT = 6;
+
+/** Keep a commit card fully inside `containerHeight`, including after a split drag. */
+export function fitCommitCardHeight(
+  preferred: number,
+  containerHeight: number,
+  minSibling = 72,
+): number {
+  const preferredClamped = clampCommitInfoHeight(preferred);
+  if (containerHeight <= 0) return preferredClamped;
+  const hardMax = Math.max(0, containerHeight - SPLIT_HANDLE_HEIGHT);
+  const softMax = Math.max(
+    MIN_COMMIT_INFO_HEIGHT,
+    hardMax - minSibling,
+  );
+  const max = Math.min(
+    MAX_COMMIT_INFO_HEIGHT,
+    hardMax,
+    Math.max(softMax, Math.min(preferredClamped, hardMax)),
+  );
+  const min = Math.min(MIN_COMMIT_INFO_HEIGHT, max);
+  return clamp(preferredClamped, min, max);
 }
 
 const STAGED_FILES_HEIGHT_KEY = "gitlibre.stagedFilesPaneHeight.byWorkspace";

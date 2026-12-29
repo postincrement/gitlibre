@@ -93,6 +93,7 @@ export function RepoDetail({
   const loadingMoreRef = useRef(false);
   const splitRef = useRef<HTMLDivElement>(null);
   const detailHeightRef = useRef(detailHeight);
+  const [splitHeight, setSplitHeight] = useState(0);
   /** Repo id whose saved commit selection still needs applying. */
   const pendingRestoreRepoRef = useRef<RepositoryId | null>(null);
   const [workingTreeReady, setWorkingTreeReady] = useState(false);
@@ -109,6 +110,18 @@ export function RepoDetail({
   useEffect(() => {
     setDetailHeight(loadDetailPaneHeight(workspaceId));
   }, [workspaceId]);
+
+  useEffect(() => {
+    const split = splitRef.current;
+    if (!split) return;
+    const update = () => setSplitHeight(split.clientHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(split);
+    return () => observer.disconnect();
+  }, [status?.repositoryId, contentView]);
+
+  const fittedDetailHeight = clampDetailPaneHeight(detailHeight, splitHeight);
 
   const selectCommit = useCallback(
     (commit: CommitInfo | null) => {
@@ -617,7 +630,7 @@ export function RepoDetail({
         <VerticalSplitHandle onDrag={onSplitDrag} onDragEnd={onSplitDragEnd} />
         <div
           className="shrink-0 overflow-hidden border-t border-border"
-          style={{ height: detailHeight }}
+          style={{ height: fittedDetailHeight }}
         >
           <CommitFilesPane
             workspaceId={workspaceId}

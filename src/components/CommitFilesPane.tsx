@@ -29,9 +29,9 @@ import {
 import { ProgressDialog } from "./Modal";
 import { isTagRef, TagBadge, tagDisplayName } from "./TagBadge";
 import {
-  clampCommitInfoHeight,
   clampFilesListWidth,
   clampStagedFilesPaneHeight,
+  fitCommitCardHeight,
   loadCommitInfoHeight,
   loadFilesListWidth,
   loadStagedFilesPaneHeight,
@@ -180,6 +180,9 @@ export function CommitFilesPane({
     loadCommitInfoHeight(workspaceId),
   );
   const paneRef = useRef<HTMLDivElement>(null);
+  const filesColumnRef = useRef<HTMLDivElement>(null);
+  const [paneHeight, setPaneHeight] = useState(0);
+  const [filesColumnHeight, setFilesColumnHeight] = useState(0);
   const commitMessageRef = useRef<HTMLTextAreaElement>(null);
   const onCommitComposerFocusedRef = useRef(onCommitComposerFocused);
   onCommitComposerFocusedRef.current = onCommitComposerFocused;
@@ -318,12 +321,31 @@ export function CommitFilesPane({
   }, [uncommitted]);
 
   useEffect(() => {
-    if (!composerExpanded) return;
     const pane = paneRef.current;
+    const filesColumn = filesColumnRef.current;
     if (!pane) return;
-    const room = pane.clientHeight - 120;
-    setComposerHeight(Math.min(infoHeight, Math.max(96, room)));
-  }, [composerExpanded, infoHeight]);
+    const update = () => {
+      setPaneHeight(pane.clientHeight);
+      setFilesColumnHeight(filesColumn?.clientHeight ?? pane.clientHeight);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(pane);
+    if (filesColumn) observer.observe(filesColumn);
+    return () => observer.disconnect();
+  }, [commit, uncommitted, composerExpanded]);
+
+  const visibleInfoHeight = fitCommitCardHeight(infoHeight, filesColumnHeight);
+  const visibleComposerHeight = fitCommitCardHeight(
+    composerExpanded ? infoHeight : composerHeight,
+    paneHeight,
+    120,
+  );
+
+  useEffect(() => {
+    if (!composerExpanded) return;
+    setComposerHeight(visibleComposerHeight);
+  }, [composerExpanded, visibleComposerHeight]);
 
   useEffect(() => {
     if (!commitComposerRequest || !uncommitted) return;
@@ -526,8 +548,14 @@ export function CommitFilesPane({
   }, [workspaceId]);
 
   const onInfoHeightDrag = useCallback((deltaY: number) => {
-    setInfoHeight((prev) => clampCommitInfoHeight(prev - deltaY));
-  }, []);
+    const container = uncommitted
+      ? (paneRef.current?.clientHeight ?? 0)
+      : (filesColumnRef.current?.clientHeight ?? 0);
+    const reserved = uncommitted ? 120 : 72;
+    setInfoHeight((prev) =>
+      fitCommitCardHeight(prev - deltaY, container, reserved),
+    );
+  }, [uncommitted]);
 
   const onInfoHeightDragEnd = useCallback(() => {
     persistCommitInfoHeight(workspaceId, infoHeightRef.current);
@@ -775,6 +803,7 @@ export function CommitFilesPane({
       )}
       <div className="flex min-h-0 min-w-0 flex-1">
       <div
+        ref={filesColumnRef}
         className="flex min-h-0 shrink-0 flex-col border-r border-border"
         style={{ width: filesWidth }}
       >
@@ -954,7 +983,7 @@ export function CommitFilesPane({
 
             <div
               className="shrink-0 overflow-auto border-t border-border bg-surface/40"
-              style={{ height: infoHeight }}
+              style={{ height: visibleInfoHeight }}
             >
               <CommitInfoPanel
                 commit={commit}
@@ -1001,7 +1030,9 @@ export function CommitFilesPane({
           )}
           <div
             className="shrink-0 overflow-auto border-t border-border bg-surface/40"
-            style={composerExpanded ? { height: composerHeight } : undefined}
+            style={
+              composerExpanded ? { height: visibleComposerHeight } : undefined
+            }
           >
             <CommitForm
               message={message}
