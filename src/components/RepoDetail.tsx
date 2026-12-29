@@ -51,6 +51,10 @@ interface RepoDetailProps {
   viewGeneration: number;
   /** Changes when the watched work tree or index changes. */
   worktreeGeneration: number;
+  /** Bumped when the toolbar Commit button should expand the commit pane. */
+  commitComposerRequest?: number;
+  /** Called after the commit pane has expanded and focused the message. */
+  onCommitComposerFocused?: () => void;
   /** Ask the parent to reload history and the file list. */
   onRefreshViews?: () => void;
   /** Refresh status (and sidebar dirty indicators) after local mutations. */
@@ -64,6 +68,8 @@ export function RepoDetail({
   contentView,
   viewGeneration,
   worktreeGeneration,
+  commitComposerRequest = 0,
+  onCommitComposerFocused,
   onRefreshViews,
   onWorkingTreeChanged,
 }: RepoDetailProps) {
@@ -568,6 +574,8 @@ export function RepoDetail({
           loading={statusFilesLoading}
           error={statusFilesError}
           contentGeneration={worktreeGeneration}
+          commitComposerRequest={commitComposerRequest}
+          onCommitComposerFocused={onCommitComposerFocused}
           pushTargetLabel={pushTargetLabel(status)}
           onWorkingTreeChanged={() => void refreshWorkingTree()}
           onCommitted={() => void refreshAfterCommit()}

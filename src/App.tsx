@@ -88,6 +88,8 @@ export default function App() {
   const [viewGeneration, setViewGeneration] = useState(0);
   /** Bumped when the watched repository's work tree or index changes. */
   const [worktreeGeneration, setWorktreeGeneration] = useState(0);
+  /** Bumped when the toolbar Commit button should expand and focus the commit pane. */
+  const [commitComposerRequest, setCommitComposerRequest] = useState(0);
   const [showStash, setShowStash] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -220,6 +222,10 @@ export default function App() {
     },
     [],
   );
+
+  const handleCommitComposerFocused = useCallback(() => {
+    setCommitComposerRequest(0);
+  }, []);
 
   // Persist window size / position for the bound workspace.
   useEffect(() => {
@@ -832,7 +838,10 @@ export default function App() {
         repoFetching={Boolean(selected?.isFetching)}
         busy={busy}
         onRenameWorkspace={handleRenameWorkspace}
-        onCommit={() => handleContentViewChange("fileStatus")}
+        onCommit={() => {
+          handleContentViewChange("fileStatus");
+          setCommitComposerRequest((n) => n + 1);
+        }}
         onPullRepo={handlePullOne}
         onPushRepo={handlePushOne}
         onFetchRepo={handleFetchOne}
@@ -879,6 +888,8 @@ export default function App() {
           contentView={contentView}
           viewGeneration={viewGeneration}
           worktreeGeneration={worktreeGeneration}
+          commitComposerRequest={commitComposerRequest}
+          onCommitComposerFocused={handleCommitComposerFocused}
           onRefreshViews={() => setViewGeneration((n) => n + 1)}
           onWorkingTreeChanged={() => {
             if (windowWorkspaceId) void refreshStatuses(windowWorkspaceId);

@@ -34,16 +34,32 @@ export function DiffView({
   }
 
   const parsed = parseUnifiedDiff(diff);
+  const hunks =
+    parsed.hunks.length > 0 ? parsed.hunks : fallbackAddedFileHunks(diff);
 
-  if (parsed.hunks.length === 0) {
+  if (hunks.length === 0) {
+    if (isEmptyNewFilePatch(diff)) {
+      return (
+        <p className="px-3 py-2 text-[12px] text-ink-muted">Empty file.</p>
+      );
+    }
     return (
-      <p className="px-3 py-2 text-[12px] text-ink-muted">{emptyMessage}</p>
+      <pre className="m-0 whitespace-pre-wrap break-all px-3 py-2 font-mono text-[11px] leading-[18px] text-ink-muted">
+        {diff.replace(/\n$/, "")}
+      </pre>
+    );
+  }
+
+  const onlyEmptyHunks = hunks.every((hunk) => hunk.lines.length === 0);
+  if (onlyEmptyHunks && hunks.every((hunk) => hunk.newRange.count === 0)) {
+    return (
+      <p className="px-3 py-2 text-[12px] text-ink-muted">Empty file.</p>
     );
   }
 
   return (
     <div className="min-h-full font-mono text-[11px] leading-[18px]">
-      {parsed.hunks.map((hunk) => (
+      {hunks.map((hunk) => (
         <section key={hunk.index} className="border-b border-border/40">
           <div className="sticky top-0 z-[1] flex flex-wrap items-center gap-x-3 gap-y-0.5 border-y border-border bg-surface-overlay px-3 py-1 text-[10px] font-medium uppercase tracking-wide text-ink-muted">
             <span className="text-ink">Hunk {hunk.index}</span>
@@ -104,7 +120,8 @@ function parseUnifiedDiff(diff: string): ParsedDiff {
   const hunks: DiffHunk[] = [];
   let current: DiffHunk | null = null;
 
-  for (const line of lines) {
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
     const match = HUNK_RE.exec(line);
     if (match) {
       current = {
@@ -130,6 +147,36 @@ function parseUnifiedDiff(diff: string): ParsedDiff {
   }
 
   return { hunks };
+}
+
+/** New-file patches sometimes include +lines even when the hunk header is missing. */
+function fallbackAddedFileHunks(diff: string): DiffHunk[] {
+  const lines = diff.replace(/\n$/, "").split("\n").map((line) => line.replace(/\r$/, ""));
+  const added = lines.filter(
+    (line) =>
+      (line.startsWith("+") && !line.startsWith("+++")) || line.startsWith("\\"),
+  );
+  if (added.length === 0) return [];
+  return [
+    {
+      index: 1,
+      oldRange: { start: 0, count: 0 },
+      newRange: { start: 1, count: added.filter((line) => line.startsWith("+")).length },
+      headerSuffix: "",
+      lines: added,
+    },
+  ];
+}
+
+function isEmptyNewFilePatch(diff: string): boolean {
+  const text = diff.replace(/\r/g, "");
+  if (text.includes("Binary files") || text.includes("GIT binary patch")) {
+    return false;
+  }
+  return (
+    (text.includes("new file mode") || text.includes("--- /dev/null")) &&
+    !text.split("\n").some((line) => line.startsWith("+") && !line.startsWith("+++"))
+  );
 }
 
 function lineClass(line: string): string {

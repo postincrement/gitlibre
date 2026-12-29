@@ -190,15 +190,21 @@ fn diff_file(
 ) -> CoreResult<String> {
     let repo = open_repo(repo_path)?;
     if commit == UNCOMMITTED_COMMIT_ID {
-        return working_tree_diff(&repo, path, old_path, area);
+        let text = working_tree_diff(&repo, path, old_path, area)?;
+        return Ok(fill_added_file_contents(
+            &repo, repo_path, commit, path, old_path, area, text,
+        ));
     }
-    let commit = repo
+    let commit_obj = repo
         .revparse_single(commit)
         .map_err(map_git2)?
         .peel_to_commit()
         .map_err(map_git2)?;
-    let diff = commit_diff(&repo, &commit, Some((path, old_path)))?;
-    diff_to_string(&diff)
+    let diff = commit_diff(&repo, &commit_obj, Some((path, old_path)))?;
+    let text = diff_to_string(&diff)?;
+    Ok(fill_added_file_contents(
+        &repo, repo_path, commit, path, old_path, area, text,
+    ))
 }
 
 fn working_tree_diff(
@@ -256,6 +262,7 @@ fn commit_diff<'a>(
     let old_tree = commit.parent(0).ok().and_then(|parent| parent.tree().ok());
     let mut opts = git2::DiffOptions::new();
     if let Some((path, old)) = pathspec {
+        opts.disable_pathspec_match(true);
         opts.pathspec(path);
         if let Some(old) = old {
             if old != path {
@@ -288,7 +295,7 @@ fn tree_to_workdir<'a>(
     old_path: Option<&str>,
 ) -> CoreResult<git2::Diff<'a>> {
     let mut opts = path_opts(path, old_path);
-    opts.include_untracked(true);
+    opts.include_untracked(true).show_untracked_content(true);
     repo.diff_tree_to_workdir(Some(tree), Some(&mut opts))
         .map_err(map_git2)
 }
@@ -309,6 +316,7 @@ fn index_to_workdir<'a>(
 
 fn path_opts(path: &str, old_path: Option<&str>) -> git2::DiffOptions {
     let mut opts = git2::DiffOptions::new();
+    opts.disable_pathspec_match(true);
     opts.pathspec(path);
     if let Some(old) = old_path {
         if old != path {
@@ -330,6 +338,127 @@ fn diff_to_string(diff: &git2::Diff<'_>) -> CoreResult<String> {
     })
     .map_err(map_git2)?;
     Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+fn patch_has_hunk(patch: &str) -> bool {
+    patch
+        .lines()
+        .any(|line| line.trim_end_matches('\r').starts_with("@@"))
+}
+
+fn is_text_bytes(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
+}
+
+/// When libgit2 omits a hunk for a newly added text file (empty files, or a
+/// path-filtered diff that returned only headers), build a patch from the blob
+/// so the UI can show the file contents.
+fn fill_added_file_contents(
+    repo: &git2::Repository,
+    repo_path: &Path,
+    commit: &str,
+    path: &str,
+    old_path: Option<&str>,
+    area: Option<ChangeArea>,
+    patch: String,
+) -> String {
+    if patch_has_hunk(&patch) {
+        return patch;
+    }
+    let Some((old_bytes, new_bytes)) =
+        added_file_sides(repo, repo_path, commit, path, old_path, area)
+    else {
+        return patch;
+    };
+    if old_bytes.is_some() {
+        return patch;
+    }
+    let Some(new_bytes) = new_bytes else {
+        return patch;
+    };
+    if !is_text_bytes(&new_bytes) {
+        return patch;
+    }
+    synthesize_added_text_patch(path, &new_bytes, &patch)
+}
+
+fn added_file_sides(
+    repo: &git2::Repository,
+    repo_path: &Path,
+    commit: &str,
+    path: &str,
+    old_path: Option<&str>,
+    area: Option<ChangeArea>,
+) -> Option<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+    let before_path = old_path.unwrap_or(path);
+    if commit == UNCOMMITTED_COMMIT_ID {
+        let before = match area {
+            Some(ChangeArea::Untracked) => None,
+            Some(ChangeArea::Unstaged) => blob_at(repo, &format!(":{before_path}"))
+                .or_else(|| blob_at(repo, &format!("HEAD:{before_path}"))),
+            Some(ChangeArea::Staged) | None => blob_at(repo, &format!("HEAD:{before_path}")),
+        };
+        let after = match area {
+            Some(ChangeArea::Staged) => {
+                blob_at(repo, &format!(":{path}")).or_else(|| read_worktree(repo_path, path))
+            }
+            Some(ChangeArea::Unstaged) | Some(ChangeArea::Untracked) | None => {
+                read_worktree(repo_path, path)
+            }
+        };
+        return Some((before, after));
+    }
+
+    let commit_obj = repo.revparse_single(commit).ok()?.peel_to_commit().ok()?;
+    let before = commit_obj
+        .parent(0)
+        .ok()
+        .and_then(|parent| blob_at(repo, &format!("{}:{before_path}", parent.id())));
+    let after = blob_at(repo, &format!("{}:{path}", commit_obj.id()));
+    Some((before, after))
+}
+
+fn synthesize_added_text_patch(path: &str, bytes: &[u8], existing: &str) -> String {
+    let mut out = if existing.trim().is_empty() {
+        format!("diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n")
+    } else {
+        let mut patch = existing.to_string();
+        if !patch.ends_with('\n') {
+            patch.push('\n');
+        }
+        patch
+    };
+    append_added_hunk(&mut out, bytes);
+    out
+}
+
+fn append_added_hunk(out: &mut String, bytes: &[u8]) {
+    let text = String::from_utf8_lossy(bytes);
+    if text.is_empty() {
+        out.push_str("@@ -0,0 +0,0 @@\n");
+        return;
+    }
+    let ends_with_newline = text.ends_with('\n');
+    let body = if ends_with_newline {
+        &text[..text.len() - 1]
+    } else {
+        text.as_ref()
+    };
+    let lines: Vec<&str> = body.split('\n').collect();
+    let count = lines.len();
+    if count == 1 {
+        out.push_str("@@ -0,0 +1 @@\n");
+    } else {
+        out.push_str(&format!("@@ -0,0 +1,{count} @@\n"));
+    }
+    for line in lines {
+        out.push('+');
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !ends_with_newline {
+        out.push_str("\\ No newline at end of file\n");
+    }
 }
 
 fn deltas_to_changes(diff: &git2::Diff<'_>, area: Option<ChangeArea>) -> Vec<CommitFileChange> {
@@ -732,5 +861,91 @@ mod tests {
             .unwrap();
         assert!(diff.contains("-one") || diff.contains("-one\n"), "{diff}");
         assert!(diff.contains("+two") || diff.contains("+two\n"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn new_file_commit_diff_shows_contents() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        let oid = testutil::commit_file(&repo, "nested/new file.txt", "hello\nworld\n", "add");
+
+        let files = list_commit_files(&repo_path, &oid.to_string())
+            .await
+            .unwrap();
+        assert!(
+            files
+                .iter()
+                .any(|f| f.path == "nested/new file.txt" && f.status == "A")
+        );
+
+        let diff = get_commit_file_diff(&repo_path, &oid.to_string(), "nested/new file.txt")
+            .await
+            .unwrap();
+        assert!(diff.contains("@@"), "{diff}");
+        assert!(diff.contains("+hello"), "{diff}");
+        assert!(diff.contains("+world"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn empty_new_file_commit_diff_has_a_hunk() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        let oid = testutil::commit_file(&repo, "empty.txt", "", "empty");
+
+        let diff = get_commit_file_diff(&repo_path, &oid.to_string(), "empty.txt")
+            .await
+            .unwrap();
+        assert!(diff.contains("@@"), "{diff}");
+        assert!(
+            diff.contains("new file mode") || diff.contains("--- /dev/null"),
+            "{diff}"
+        );
+    }
+
+    #[tokio::test]
+    async fn first_commit_new_file_diff_shows_contents() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        let oid = testutil::commit_file(&repo, "readme.txt", "hello\n", "first");
+
+        let diff = get_commit_file_diff(&repo_path, &oid.to_string(), "readme.txt")
+            .await
+            .unwrap();
+        assert!(diff.contains("+hello"), "{diff}");
+        assert!(diff.contains("@@"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn untracked_new_file_diff_shows_contents() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        std::fs::write(repo_path.join("fresh.txt"), "untracked\n").unwrap();
+
+        let diff = get_commit_file_diff_with_old_path(
+            &repo_path,
+            UNCOMMITTED_COMMIT_ID,
+            "fresh.txt",
+            None,
+            Some(ChangeArea::Untracked),
+        )
+        .await
+        .unwrap();
+        assert!(diff.contains("+untracked"), "{diff}");
+        assert!(diff.contains("@@"), "{diff}");
     }
 }

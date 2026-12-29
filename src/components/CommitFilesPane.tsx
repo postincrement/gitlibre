@@ -129,6 +129,10 @@ interface CommitFilesPaneProps {
   pushTargetLabel?: string | null;
   /** Bumped when the open file's contents may have changed on disk. */
   contentGeneration?: number;
+  /** Bumped when the toolbar Commit button should expand and focus the commit pane. */
+  commitComposerRequest?: number;
+  /** Called after the commit pane has expanded and focused the message. */
+  onCommitComposerFocused?: () => void;
 }
 
 export function CommitFilesPane({
@@ -143,6 +147,8 @@ export function CommitFilesPane({
   onSelectCommitId,
   pushTargetLabel = null,
   contentGeneration = 0,
+  commitComposerRequest = 0,
+  onCommitComposerFocused,
 }: CommitFilesPaneProps) {
   /** All selected file rows (multi-select). */
   const [selection, setSelection] = useState<CommitFileChange[]>([]);
@@ -170,6 +176,9 @@ export function CommitFilesPane({
     loadCommitInfoHeight(workspaceId),
   );
   const paneRef = useRef<HTMLDivElement>(null);
+  const commitMessageRef = useRef<HTMLTextAreaElement>(null);
+  const onCommitComposerFocusedRef = useRef(onCommitComposerFocused);
+  onCommitComposerFocusedRef.current = onCommitComposerFocused;
   const [pushImmediately, setPushImmediately] = useState(() =>
     loadPushImmediately(),
   );
@@ -311,6 +320,16 @@ export function CommitFilesPane({
     const room = pane.clientHeight - 120;
     setComposerHeight(Math.min(infoHeight, Math.max(96, room)));
   }, [composerExpanded, infoHeight]);
+
+  useEffect(() => {
+    if (!commitComposerRequest || !uncommitted) return;
+    setComposerExpanded(true);
+    const frame = window.requestAnimationFrame(() => {
+      commitMessageRef.current?.focus();
+      onCommitComposerFocusedRef.current?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [commitComposerRequest, uncommitted]);
 
   useEffect(() => {
     if (!commit) return;
@@ -969,6 +988,7 @@ export function CommitFilesPane({
           >
             <CommitForm
               message={message}
+              messageRef={commitMessageRef}
               amend={amend}
               expanded={composerExpanded}
               pushImmediately={pushImmediately}
@@ -1453,6 +1473,7 @@ function MenuItem({
 
 function CommitForm({
   message,
+  messageRef,
   amend,
   expanded,
   pushImmediately,
@@ -1474,6 +1495,7 @@ function CommitForm({
   onSubmit,
 }: {
   message: string;
+  messageRef: { current: HTMLTextAreaElement | null };
   amend: boolean;
   expanded: boolean;
   pushImmediately: boolean;
@@ -1554,6 +1576,7 @@ function CommitForm({
           </div>
         )}
         <textarea
+          ref={messageRef}
           className={
             expanded
               ? "field-input min-h-0 flex-1 resize-none font-sans text-[12px]"
