@@ -275,11 +275,26 @@ fn commit_index_at(
     if !options.no_verify {
         run_hook(&repo, "pre-commit", &[])?;
     }
+    let merge_head = match repo.find_reference("MERGE_HEAD") {
+        Ok(reference) => Some(reference.peel_to_commit().map_err(map_git2)?),
+        Err(err) if err.code() == git2::ErrorCode::NotFound => None,
+        Err(err) => return Err(map_git2(err)),
+    };
+    if options.amend && merge_head.is_some() {
+        return Err(CoreError::process_failed(
+            "Cannot amend while a merge is in progress.",
+        ));
+    }
     let mut index = repo.index().map_err(map_git2)?;
+    if merge_head.is_some() && index.has_conflicts() {
+        return Err(CoreError::process_failed(
+            "Resolve merge conflicts before committing.",
+        ));
+    }
     let tree_id = index.write_tree().map_err(map_git2)?;
     let tree = repo.find_tree(tree_id).map_err(map_git2)?;
     let head = repo.head().ok().and_then(|head| head.peel_to_commit().ok());
-    if !options.amend {
+    if !options.amend && merge_head.is_none() {
         let unchanged = match &head {
             Some(parent) => parent.tree_id() == tree_id,
             None => {
@@ -350,7 +365,10 @@ fn commit_index_at(
         )
         .map_err(map_git2)?
     } else {
-        let parents: Vec<&git2::Commit<'_>> = head.iter().collect();
+        let mut parents: Vec<&git2::Commit<'_>> = head.iter().collect();
+        if let Some(theirs) = merge_head.as_ref() {
+            parents.push(theirs);
+        }
         repo.commit(
             Some("HEAD"),
             &signature,
@@ -361,6 +379,9 @@ fn commit_index_at(
         )
         .map_err(map_git2)?
     };
+    if merge_head.is_some() {
+        repo.cleanup_state().map_err(map_git2)?;
+    }
     Ok(oid.to_string())
 }
 

@@ -55,6 +55,7 @@ pub fn run() {
             commands::list_repository_branches,
             commands::list_remote_branches,
             commands::checkout_repository_revision,
+            commands::merge_repository_branch,
             commands::create_repository_branch,
             commands::create_repository_tag,
             commands::list_repository_commits,

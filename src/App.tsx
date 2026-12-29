@@ -107,6 +107,12 @@ export default function App() {
   const selectedIdRef = useRef<RepositoryId | null>(null);
   const statusesRef = useRef<RepoStatus[]>([]);
   const checkoutLock = useRef(false);
+  const mergeLock = useRef(false);
+  const [pendingMerge, setPendingMerge] = useState<{
+    repositoryId: RepositoryId;
+    branch: string;
+    into: string;
+  } | null>(null);
   statusesRef.current = statuses;
 
   useEffect(() => {
@@ -624,6 +630,54 @@ export default function App() {
     }
   }
 
+  function requestMergeBranch(repoId: RepositoryId, branchName: string) {
+    const repo = statuses.find((status) => status.repositoryId === repoId);
+    if (!repo?.currentBranch || repo.detachedHead || repo.currentBranch === branchName) {
+      return;
+    }
+    setPendingMerge({
+      repositoryId: repoId,
+      branch: branchName,
+      into: repo.currentBranch,
+    });
+  }
+
+  async function handleMergeConfirm() {
+    const pending = pendingMerge;
+    if (!pending || busy || mergeLock.current) return;
+    mergeLock.current = true;
+    setPendingMerge(null);
+    try {
+      setError(null);
+      setBusy(true);
+      setRemoteOp({
+        title: "Merge",
+        message: `Merging ${pending.branch} into ${pending.into}…`,
+      });
+      const result = await api.mergeBranch(pending.repositoryId, pending.branch);
+      setViewGeneration((n) => n + 1);
+      if (windowWorkspaceId) await refreshStatuses(windowWorkspaceId);
+      await refreshBranches(pending.repositoryId);
+      if (result.hasConflicts) {
+        const preview = result.conflictedPaths.slice(0, 5).join(", ");
+        const more =
+          result.conflictedPaths.length > 5
+            ? ` (+${result.conflictedPaths.length - 5} more)`
+            : "";
+        setError(
+          `Merge finished with conflicts${preview ? `: ${preview}${more}` : ""}. Resolve them, then commit.`,
+        );
+        handleContentViewChange("fileStatus");
+      }
+    } catch (e) {
+      setError(formatError(e));
+    } finally {
+      mergeLock.current = false;
+      setBusy(false);
+      setRemoteOp(null);
+    }
+  }
+
   async function handleCheckoutBranch(repoId: RepositoryId, branchName: string) {
     if (busy || checkoutLock.current) return;
     checkoutLock.current = true;
@@ -779,6 +833,7 @@ export default function App() {
           accounts={snapshot.accounts}
           onSetRemoteAccount={handleSetRemoteAccount}
           onCheckoutBranch={handleCheckoutBranch}
+          onMergeBranch={requestMergeBranch}
         />
         <SidebarResizeHandle
           workspaceId={windowWorkspaceId}
@@ -852,6 +907,15 @@ export default function App() {
       )}
       {remoteOp && (
         <ProgressDialog title={remoteOp.title} message={remoteOp.message} />
+      )}
+      {pendingMerge && (
+        <ConfirmModal
+          title="Merge branch"
+          message={`Merge ${pendingMerge.branch} into ${pendingMerge.into}?`}
+          confirmLabel="Merge"
+          onCancel={() => setPendingMerge(null)}
+          onConfirm={() => void handleMergeConfirm()}
+        />
       )}
       {pendingRemoveId && (
         <ConfirmModal

@@ -6,11 +6,12 @@ use crate::dto::{
 use crate::state::{AppState, LiveRepoState};
 use gitlibre_core::{
     Account, AccountId, AuthKind, BranchInfo, ChangeArea, CommitIdentity, CommitOptions, CoreError,
-    GitAuth, RemoteAccount, RemoteAuthSet, RepositoryId, StashEntry, WorkspaceId, apply_stash,
-    checkout_revision, commit_index, create_branch_at, create_tag_at, detect_repo_account,
-    detect_repo_account_from_remote, discard_paths, drop_stash, inspect_repository,
-    list_local_branches_for_remote, list_stashes, pop_stash, push_current_branch, remove_paths,
-    resolve_repo_path, save_stash, stage_paths, stop_tracking_paths, unstage_paths,
+    GitAuth, MergeOutcome, RemoteAccount, RemoteAuthSet, RepositoryId, StashEntry, WorkspaceId,
+    apply_stash, checkout_revision, commit_index, create_branch_at, create_tag_at,
+    detect_repo_account, detect_repo_account_from_remote, discard_paths, drop_stash,
+    inspect_repository, list_local_branches_for_remote, list_stashes, merge_local_branch,
+    pop_stash, push_current_branch, remove_paths, resolve_repo_path, save_stash, stage_paths,
+    stop_tracking_paths, unstage_paths,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
@@ -661,6 +662,28 @@ pub async fn checkout_repository_revision(
     checkout_revision(&path, revision.trim())
         .await
         .map_err(AppErrorDto::from)
+}
+
+#[tauri::command(rename = "merge_branch")]
+pub async fn merge_repository_branch(
+    id: RepositoryId,
+    branch: String,
+    state: State<'_, AppState>,
+) -> CmdResult<MergeOutcome> {
+    let path = repo_path(&state, id)?;
+    let identity = resolve_commit_identity_for_repo(&state, id)?;
+    state
+        .coordinator
+        .with_repo_lock(&path, || {
+            let path = path.clone();
+            let branch = branch.clone();
+            async move {
+                merge_local_branch(&path, &branch, identity)
+                    .await
+                    .map_err(AppErrorDto::from)
+            }
+        })
+        .await
 }
 
 #[tauri::command]

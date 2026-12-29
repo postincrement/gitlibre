@@ -49,6 +49,7 @@ interface RepoSidebarProps {
     accountId: AccountId | null,
   ) => void | Promise<void>;
   onCheckoutBranch: (repositoryId: RepositoryId, branchName: string) => void | Promise<void>;
+  onMergeBranch: (repositoryId: RepositoryId, branchName: string) => void;
 }
 
 interface ContextMenuState {
@@ -77,10 +78,17 @@ export function RepoSidebar({
   accounts,
   onSetRemoteAccount,
   onCheckoutBranch,
+  onMergeBranch,
 }: RepoSidebarProps) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [remoteMenu, setRemoteMenu] = useState<{
     name: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [branchMenu, setBranchMenu] = useState<{
+    name: string;
+    isCurrent: boolean;
     x: number;
     y: number;
   } | null>(null);
@@ -445,6 +453,18 @@ export function RepoSidebar({
                       if (!selected || busy || branch.isCurrent) return;
                       void onCheckoutBranch(selected.repositoryId, branch.name);
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMenu(null);
+                      setRemoteMenu(null);
+                      setBranchMenu({
+                        name: branch.name,
+                        isCurrent: branch.isCurrent,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }}
                   >
                     <span
                       className={[
@@ -548,6 +568,29 @@ export function RepoSidebar({
         </div>
       </div>
 
+      {branchMenu && selected && (
+        <BranchContextMenu
+          x={branchMenu.x}
+          y={branchMenu.y}
+          branchName={branchMenu.name}
+          canMerge={
+            !branchMenu.isCurrent &&
+            !selected.detachedHead &&
+            Boolean(selected.currentBranch)
+          }
+          disabledReason={
+            branchMenu.isCurrent
+              ? "Already on this branch"
+              : "Checkout a branch before merging."
+          }
+          onClose={() => setBranchMenu(null)}
+          onMerge={() => {
+            const name = branchMenu.name;
+            setBranchMenu(null);
+            onMergeBranch(selected.repositoryId, name);
+          }}
+        />
+      )}
       {remoteMenu && selected && (
         <RemoteContextMenu
           x={remoteMenu.x}
@@ -921,6 +964,7 @@ function branchDivergenceTitle(branch: BranchInfo): string {
   }
   if (!branch.isCurrent) {
     parts.push("Double-click to check out");
+    parts.push("Right-click to merge into the current branch");
   }
   return parts.join(" — ");
 }
@@ -957,6 +1001,81 @@ function BranchDivergence({ branch }: { branch: BranchInfo }) {
         </span>
       )}
     </span>
+  );
+}
+
+function BranchContextMenu({
+  x,
+  y,
+  branchName,
+  canMerge,
+  disabledReason,
+  onClose,
+  onMerge,
+}: {
+  x: number;
+  y: number;
+  branchName: string;
+  canMerge: boolean;
+  disabledReason: string;
+  onClose: () => void;
+  onMerge: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    function onPointerDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    let left = x;
+    let top = y;
+    if (left + rect.width > window.innerWidth - pad) {
+      left = Math.max(pad, window.innerWidth - rect.width - pad);
+    }
+    if (top + rect.height > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - rect.height - pad);
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [x, y]);
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={`${branchName} actions`}
+      className="fixed z-50 min-w-44 rounded-md border border-border bg-surface-raised py-1 text-[12px] shadow-xl shadow-black/40"
+      style={{ left: x, top: y }}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className="block w-full px-2.5 py-1 text-left text-ink hover:bg-surface-overlay disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent"
+        disabled={!canMerge}
+        title={
+          canMerge ? `Merge ${branchName} into the current branch` : disabledReason
+        }
+        onClick={onMerge}
+      >
+        Merge
+      </button>
+    </div>
   );
 }
 

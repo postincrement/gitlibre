@@ -15,6 +15,7 @@ import type {
   ChangeArea,
   CommitFileChange,
   CommitInfo,
+  MergeResult,
   StashEntry,
   Workspace,
   WorkspaceFetchFinishedEvent,
@@ -340,6 +341,13 @@ export async function commitRepository(
 
 export async function readHeadCommitMessage(id: RepositoryId): Promise<string> {
   return invoke<string>("read_head_commit_message", { id });
+}
+
+export async function mergeBranch(
+  id: RepositoryId,
+  branch: string,
+): Promise<MergeResult> {
+  return invoke<MergeResult>("merge_branch", { id, branch });
 }
 
 export async function pushRepository(id: RepositoryId): Promise<string> {

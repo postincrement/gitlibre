@@ -551,7 +551,7 @@ pub fn conflicted_paths(repo_path: &Path) -> CoreResult<Vec<String>> {
     conflicted_paths_in(&repo)
 }
 
-fn conflicted_paths_in(repo: &git2::Repository) -> CoreResult<Vec<String>> {
+pub(crate) fn conflicted_paths_in(repo: &git2::Repository) -> CoreResult<Vec<String>> {
     let index = repo.index().map_err(map_git2)?;
     if !index.has_conflicts() {
         return Ok(Vec::new());

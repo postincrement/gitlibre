@@ -2,6 +2,7 @@ mod blame;
 mod branches;
 mod identity;
 mod log;
+mod merge;
 pub(crate) mod session;
 mod show;
 mod stage;
@@ -16,6 +17,7 @@ pub use branches::{
 };
 pub use identity::{CommitIdentity, read_commit_identity};
 pub use log::{CommitInfo, list_commits, list_file_commits};
+pub use merge::{MergeOutcome, merge_local_branch};
 pub use show::{
     ChangeArea, CommitFileChange, FileBytesPair, UNCOMMITTED_COMMIT_ID, get_commit_file_bytes_pair,
     get_commit_file_diff, get_commit_file_diff_with_old_path, list_commit_files,

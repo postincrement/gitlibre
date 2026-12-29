@@ -26,13 +26,14 @@ pub use error::{CoreError, CoreResult, ErrorCode};
 pub use fetch::{FetchCoordinator, FetchOutcome, FetchProgress, WorkspaceFetchSummary};
 pub use git::{
     BlameLine, BranchInfo, ChangeArea, CommitFileChange, CommitIdentity, CommitInfo, CommitOptions,
-    FileBytesPair, RemoteInfo, RepoInspection, StashEntry, UNCOMMITTED_COMMIT_ID,
+    FileBytesPair, MergeOutcome, RemoteInfo, RepoInspection, StashEntry, UNCOMMITTED_COMMIT_ID,
     WorkingTreeStatus, apply_stash, blame_file, checkout_revision, commit_index, create_branch_at,
     create_tag_at, discard_paths, drop_stash, get_commit_file_bytes_pair, get_commit_file_diff,
     get_commit_file_diff_with_old_path, inspect_repository, list_commit_files, list_commits,
     list_file_commits, list_local_branches, list_local_branches_for_remote, list_remote_branches,
-    list_stashes, pop_stash, push_current_branch, read_commit_identity, read_head_commit_message,
-    remove_paths, resolve_repo_path, save_stash, stage_paths, stop_tracking_paths, unstage_paths,
+    list_stashes, merge_local_branch, pop_stash, push_current_branch, read_commit_identity,
+    read_head_commit_message, remove_paths, resolve_repo_path, save_stash, stage_paths,
+    stop_tracking_paths, unstage_paths,
 };
 pub use ids::{AccountId, RepositoryId, WorkspaceId};
 pub use models::{
