@@ -396,6 +396,14 @@ export async function pullRepository(id: RepositoryId): Promise<PullResult> {
   return invoke<PullResult>("pull_repository", { id });
 }
 
+export async function watchRepository(id: RepositoryId): Promise<void> {
+  return invoke<void>("watch_repository", { id });
+}
+
+export async function unwatchRepository(id?: RepositoryId | null): Promise<void> {
+  return invoke<void>("unwatch_repository", { id: id ?? null });
+}
+
 export async function fetchWorkspace(
   workspaceId: WorkspaceId,
 ): Promise<WorkspaceFetchFinishedEvent> {

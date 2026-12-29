@@ -232,6 +232,14 @@ pub struct WorkspaceFetchFinishedEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RepoChangedEvent {
+    pub repository_id: RepositoryId,
+    /// True when HEAD, a branch, or another ref changed.
+    pub refs_changed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PullResult {
     pub repository_id: RepositoryId,
     pub success: bool,

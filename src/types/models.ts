@@ -193,6 +193,11 @@ export interface WorkspaceFetchFinishedEvent {
   failed: number;
 }
 
+export interface RepoChangedEvent {
+  repositoryId: RepositoryId;
+  refsChanged: boolean;
+}
+
 export interface MergeResult {
   summary: string;
   hasConflicts: boolean;

@@ -49,6 +49,8 @@ interface RepoDetailProps {
   contentView: ContentViewMode;
   /** Changes when the open history or file view should reload. */
   viewGeneration: number;
+  /** Changes when the watched work tree or index changes. */
+  worktreeGeneration: number;
   /** Ask the parent to reload history and the file list. */
   onRefreshViews?: () => void;
   /** Refresh status (and sidebar dirty indicators) after local mutations. */
@@ -61,6 +63,7 @@ export function RepoDetail({
   branches,
   contentView,
   viewGeneration,
+  worktreeGeneration,
   onRefreshViews,
   onWorkingTreeChanged,
 }: RepoDetailProps) {
@@ -250,6 +253,7 @@ export function RepoDetail({
     status?.workingTree?.conflicted,
     contentView,
     viewGeneration,
+    worktreeGeneration,
   ]);
 
   const graphCommits = useMemo(
@@ -393,6 +397,7 @@ export function RepoDetail({
     status?.workingTree?.untracked,
     status?.workingTree?.renamed,
     status?.workingTree?.conflicted,
+    selectedCommit && isUncommittedCommit(selectedCommit) ? worktreeGeneration : 0,
   ]);
 
   const onSplitDrag = useCallback((deltaY: number) => {
@@ -562,6 +567,7 @@ export function RepoDetail({
           files={statusFiles}
           loading={statusFilesLoading}
           error={statusFilesError}
+          contentGeneration={worktreeGeneration}
           pushTargetLabel={pushTargetLabel(status)}
           onWorkingTreeChanged={() => void refreshWorkingTree()}
           onCommitted={() => void refreshAfterCommit()}
@@ -612,6 +618,11 @@ export function RepoDetail({
             files={files}
             loading={filesLoading}
             error={filesError}
+            contentGeneration={
+              selectedCommit && isUncommittedCommit(selectedCommit)
+                ? worktreeGeneration
+                : 0
+            }
             pushTargetLabel={pushTargetLabel(status)}
             onWorkingTreeChanged={() => void refreshWorkingTree()}
             onCommitted={() => void refreshAfterCommit()}

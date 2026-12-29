@@ -2,6 +2,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   FetchFinishedEvent,
   FetchProgressEvent,
+  RepoChangedEvent,
   WorkspaceFetchFinishedEvent,
 } from "../types/models";
 
@@ -15,6 +16,12 @@ export async function onRepoFetchFinished(
   handler: (event: FetchFinishedEvent) => void,
 ): Promise<UnlistenFn> {
   return listen<FetchFinishedEvent>("repo-fetch-finished", (e) => handler(e.payload));
+}
+
+export async function onRepoChanged(
+  handler: (event: RepoChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<RepoChangedEvent>("repo-changed", (e) => handler(e.payload));
 }
 
 export async function onWorkspaceFetchFinished(

@@ -24,6 +24,7 @@ import {
   onMenuZoomIn,
   onMenuZoomOut,
   onMenuZoomReset,
+  onRepoChanged,
   onRepoFetchFinished,
   onRepoFetchProgress,
   onWorkspaceFetchFinished,
@@ -85,6 +86,8 @@ export default function App() {
   } | null>(null);
   /** Bumped to reload the open history or file view. */
   const [viewGeneration, setViewGeneration] = useState(0);
+  /** Bumped when the watched repository's work tree or index changes. */
+  const [worktreeGeneration, setWorktreeGeneration] = useState(0);
   const [showStash, setShowStash] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -357,6 +360,19 @@ export default function App() {
         }),
       );
       unlisteners.push(
+        await onRepoChanged((event) => {
+          if (cancelled) return;
+          if (event.repositoryId !== selectedIdRef.current) return;
+          const workspaceId = windowWorkspaceIdRef.current;
+          if (!workspaceId) return;
+          void refreshStatuses(workspaceId);
+          setWorktreeGeneration((n) => n + 1);
+          if (event.refsChanged) {
+            setViewGeneration((n) => n + 1);
+          }
+        }),
+      );
+      unlisteners.push(
         await onWorkspaceFetchFinished(() => {
           if (cancelled) return;
           setBusy(false);
@@ -430,6 +446,22 @@ export default function App() {
       for (const off of unlisteners) off();
     };
   }, [refreshStatuses, refreshBranches]);
+
+  useEffect(() => {
+    if (!windowWorkspaceId || !selectedId) {
+      void api.unwatchRepository(null).catch(() => {});
+      return;
+    }
+    const id = selectedId;
+    let cancelled = false;
+    void api.watchRepository(id).catch((e) => {
+      if (!cancelled) setError(formatError(e));
+    });
+    return () => {
+      cancelled = true;
+      void api.unwatchRepository(id).catch(() => {});
+    };
+  }, [windowWorkspaceId, selectedId]);
 
   const selected = useMemo(
     () => statuses.find((s) => s.repositoryId === selectedId) ?? null,
@@ -846,6 +878,7 @@ export default function App() {
           branches={branches}
           contentView={contentView}
           viewGeneration={viewGeneration}
+          worktreeGeneration={worktreeGeneration}
           onRefreshViews={() => setViewGeneration((n) => n + 1)}
           onWorkingTreeChanged={() => {
             if (windowWorkspaceId) void refreshStatuses(windowWorkspaceId);

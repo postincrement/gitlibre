@@ -1,3 +1,4 @@
+use crate::watch::ActiveWatch;
 use gitlibre_core::{ConfigStore, FetchCoordinator, KeyringSecretStore, RepositoryId, SecretStore};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,6 +15,7 @@ pub struct AppState {
     pub coordinator: FetchCoordinator,
     pub live: Mutex<HashMap<RepositoryId, LiveRepoState>>,
     pub secrets: Box<dyn SecretStore>,
+    pub repo_watch: Mutex<Option<ActiveWatch>>,
 }
 
 impl AppState {
@@ -23,6 +25,7 @@ impl AppState {
             coordinator: FetchCoordinator::new(),
             live: Mutex::new(HashMap::new()),
             secrets: Box::new(KeyringSecretStore::new()),
+            repo_watch: Mutex::new(None),
         }
     }
 }

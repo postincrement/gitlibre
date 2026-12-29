@@ -1253,6 +1253,22 @@ pub async fn get_repository_status(
 }
 
 #[tauri::command]
+pub fn watch_repository(
+    id: RepositoryId,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    let path = repo_path(&state, id)?;
+    crate::watch::start_watch(app, &state, id, path).map_err(AppErrorDto::from)
+}
+
+#[tauri::command]
+pub fn unwatch_repository(id: Option<RepositoryId>, state: State<'_, AppState>) -> CmdResult<()> {
+    crate::watch::stop_watch(&state, id);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn list_workspace_statuses(
     workspace_id: WorkspaceId,
     state: State<'_, AppState>,

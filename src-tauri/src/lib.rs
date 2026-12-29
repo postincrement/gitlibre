@@ -2,6 +2,7 @@ mod commands;
 mod dto;
 mod menu;
 mod state;
+mod watch;
 
 use gitlibre_core::ConfigStore;
 use state::AppState;
@@ -84,6 +85,8 @@ pub fn run() {
             commands::fetch_repository,
             commands::pull_repository,
             commands::fetch_workspace,
+            commands::watch_repository,
+            commands::unwatch_repository,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GitLibre");

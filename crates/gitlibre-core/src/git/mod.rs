@@ -9,6 +9,7 @@ mod stage;
 mod stash;
 pub(crate) mod status;
 pub(crate) mod transport;
+mod watch;
 
 pub use blame::{BlameLine, blame_file};
 pub use branches::{
@@ -30,3 +31,4 @@ pub use stash::{StashEntry, apply_stash, drop_stash, list_stashes, pop_stash, sa
 pub use status::{
     RemoteInfo, RepoInspection, WorkingTreeStatus, inspect_repository, parse_porcelain_v2,
 };
+pub use watch::{RepoWatchRoots, classify_repo_changes, repo_watch_roots};

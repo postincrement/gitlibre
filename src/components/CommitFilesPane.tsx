@@ -127,6 +127,8 @@ interface CommitFilesPaneProps {
   onSelectCommitId?: (commitId: string) => void;
   /** e.g. `origin/main` for the push-immediately checkbox label. */
   pushTargetLabel?: string | null;
+  /** Bumped when the open file's contents may have changed on disk. */
+  contentGeneration?: number;
 }
 
 export function CommitFilesPane({
@@ -140,6 +142,7 @@ export function CommitFilesPane({
   onCommitted,
   onSelectCommitId,
   pushTargetLabel = null,
+  contentGeneration = 0,
 }: CommitFilesPaneProps) {
   /** All selected file rows (multi-select). */
   const [selection, setSelection] = useState<CommitFileChange[]>([]);
@@ -466,7 +469,7 @@ export function CommitFilesPane({
     return () => {
       cancelled = true;
     };
-  }, [commit, repositoryId, activeFile]);
+  }, [commit, repositoryId, activeFile, contentGeneration]);
 
   const runMutation = useCallback(
     async (fn: () => Promise<void>, opts?: { committed?: boolean }) => {
