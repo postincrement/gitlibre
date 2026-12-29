@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import gitlibreIcon from "../assets/gitlibre-icon.png";
+import gitlibreIcon from "../assets/gitlibre-icon-xpar.png";
 import type { Workspace, WorkspaceId } from "../types/models";
 import { formatError } from "../lib/formatError";
 
@@ -79,7 +79,7 @@ export function WorkspaceOpenModal({
       <div className="relative z-10 grid w-full max-w-4xl grid-cols-1 gap-10 px-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-16 md:px-12">
         <section className="flex flex-col justify-center">
           <div className="splash-mark mb-6" aria-hidden>
-            <img src={gitlibreIcon} alt="" className="h-14 w-14" />
+            <img src={gitlibreIcon} alt="" className="h-[4.5rem] w-auto" />
           </div>
 
           <h1 className="splash-brand text-4xl font-semibold tracking-tight text-ink md:text-5xl">

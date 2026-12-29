@@ -27,6 +27,7 @@ fn find_repo_icon_sync(repo_path: &Path) -> Option<RepoIcon> {
     collect_declared_icons(repo_path, &mut candidates);
     collect_well_known_icons(repo_path, &mut candidates);
     collect_named_icons(repo_path, &mut candidates);
+    collect_known_appiconsets(repo_path, &mut candidates);
 
     candidates.sort_by(|a, b| a.rank.cmp(&b.rank).then(a.bytes.len().cmp(&b.bytes.len())));
     candidates.into_iter().next().map(|candidate| RepoIcon {
@@ -42,7 +43,15 @@ struct Candidate {
 }
 
 fn collect_declared_icons(repo_path: &Path, out: &mut Vec<Candidate>) {
-    for html in ["index.html", "public/index.html", "src/index.html"] {
+    for html in [
+        "index.html",
+        "public/index.html",
+        "src/index.html",
+        "frontend/index.html",
+        "frontend/public/index.html",
+        "web/index.html",
+        "web/public/index.html",
+    ] {
         collect_html_icons(repo_path, html, out);
     }
     for manifest in [
@@ -137,6 +146,11 @@ fn collect_well_known_icons(repo_path: &Path, out: &mut Vec<Candidate>) {
         ("public/favicon.png", 3),
         ("public/favicon.svg", 3),
         ("public/favicon.ico", 3),
+        ("frontend/public/favicon.png", 3),
+        ("frontend/public/favicon.svg", 3),
+        ("frontend/public/favicon.ico", 3),
+        ("web/public/favicon.ico", 3),
+        ("web/public/favicon.png", 3),
         ("apple-touch-icon.png", 4),
         ("public/apple-touch-icon.png", 4),
         ("icon.png", 5),
@@ -194,6 +208,91 @@ fn collect_named_icons(repo_path: &Path, out: &mut Vec<Candidate>) {
     }
 }
 
+fn collect_known_appiconsets(repo_path: &Path, out: &mut Vec<Candidate>) {
+    const RELS: &[&str] = &[
+        "Assets.xcassets/AppIcon.appiconset",
+        "ios/Runner/Assets.xcassets/AppIcon.appiconset",
+        "macos/Runner/Assets.xcassets/AppIcon.appiconset",
+        "flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset",
+    ];
+    for rel in RELS {
+        collect_appiconset(repo_path, &repo_path.join(rel), out);
+    }
+    collect_appiconsets_near_root(repo_path, repo_path, 0, out);
+}
+
+fn collect_appiconsets_near_root(
+    repo_path: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<Candidate>,
+) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() || file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if skip_dir_name(name) {
+            continue;
+        }
+        if name.ends_with(".appiconset") {
+            collect_appiconset(repo_path, &path, out);
+        } else if name.ends_with(".xcassets") || depth < 3 {
+            collect_appiconsets_near_root(repo_path, &path, depth + 1, out);
+        }
+    }
+}
+
+fn collect_appiconset(repo_path: &Path, dir: &Path, out: &mut Vec<Candidate>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if image_mime(name).is_none() {
+            continue;
+        }
+        if let Ok(rel) = path.strip_prefix(repo_path) {
+            push_candidate(repo_path, &rel.to_string_lossy().replace('\\', "/"), 6, out);
+        }
+    }
+}
+
+fn skip_dir_name(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name,
+            "node_modules"
+                | "target"
+                | "dist"
+                | "build"
+                | "Pods"
+                | "vendor"
+                | "venv"
+                | "backups"
+                | "images"
+        )
+}
+
 fn looks_like_icon_filename(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let stem_ok = lower.contains("icon") || lower.contains("logo") || lower.contains("favicon");
@@ -204,9 +303,9 @@ fn push_candidate(repo_path: &Path, rel: &str, rank: u8, out: &mut Vec<Candidate
     let Some(abs) = resolve_repo_file(repo_path, rel) else {
         return;
     };
-    let Some(mime_type) = image_mime(rel) else {
+    if image_mime(rel).is_none() {
         return;
-    };
+    }
     let Ok(meta) = std::fs::metadata(&abs) else {
         return;
     };
@@ -216,9 +315,9 @@ fn push_candidate(repo_path: &Path, rel: &str, rank: u8, out: &mut Vec<Candidate
     let Ok(bytes) = std::fs::read(&abs) else {
         return;
     };
-    if !looks_like_image(&bytes, &mime_type) {
+    let Some(mime_type) = sniff_mime(&bytes) else {
         return;
-    }
+    };
     if out.iter().any(|existing| existing.bytes == bytes) {
         return;
     }
@@ -337,20 +436,28 @@ fn image_mime(path: &str) -> Option<String> {
     )
 }
 
-fn looks_like_image(bytes: &[u8], mime: &str) -> bool {
-    match mime {
-        "image/png" => bytes.starts_with(&[0x89, b'P', b'N', b'G']),
-        "image/jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
-        "image/gif" => bytes.starts_with(b"GIF8"),
-        "image/webp" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP",
-        "image/x-icon" => bytes.len() >= 4 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 1,
-        "image/svg+xml" => {
-            let text = String::from_utf8_lossy(bytes);
-            let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-            trimmed.starts_with("<svg") || trimmed.starts_with("<?xml") || trimmed.contains("<svg")
-        }
-        _ => false,
+fn sniff_mime(bytes: &[u8]) -> Option<String> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Some("image/png".into());
     }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg".into());
+    }
+    if bytes.starts_with(b"GIF8") {
+        return Some("image/gif".into());
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp".into());
+    }
+    if bytes.len() >= 4 && bytes[0] == 0 && bytes[1] == 0 && (bytes[2] == 1 || bytes[2] == 2) {
+        return Some("image/x-icon".into());
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.starts_with("<svg") || trimmed.starts_with("<?xml") || trimmed.contains("<svg") {
+        return Some("image/svg+xml".into());
+    }
+    None
 }
 
 #[cfg(test)]
@@ -414,6 +521,29 @@ mod tests {
         )
         .unwrap();
         assert!(find_repo_icon(&repo).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn finds_nested_frontend_favicon_and_appiconset() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("frontend/public")).unwrap();
+        std::fs::write(dir.path().join("frontend/public/favicon.png"), MIN_PNG).unwrap();
+        let icon = find_repo_icon(dir.path()).await.unwrap().unwrap();
+        assert_eq!(icon.bytes, MIN_PNG);
+
+        let ios = tempdir().unwrap();
+        let set = ios.path().join("App/Assets.xcassets/AppIcon.appiconset");
+        std::fs::create_dir_all(&set).unwrap();
+        std::fs::write(set.join("Icon-60.png"), MIN_PNG).unwrap();
+        let icon = find_repo_icon(ios.path()).await.unwrap().unwrap();
+        assert_eq!(icon.bytes, MIN_PNG);
+
+        let ico = tempdir().unwrap();
+        std::fs::create_dir_all(ico.path().join("frontend/public")).unwrap();
+        std::fs::write(ico.path().join("frontend/public/favicon.ico"), MIN_PNG).unwrap();
+        let icon = find_repo_icon(ico.path()).await.unwrap().unwrap();
+        assert_eq!(icon.mime_type, "image/png");
+        assert_eq!(icon.bytes, MIN_PNG);
     }
 
     #[tokio::test]
