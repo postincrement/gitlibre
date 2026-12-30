@@ -469,6 +469,43 @@ export default function App() {
     };
   }, [windowWorkspaceId, selectedId]);
 
+  // File watching can miss edits while the window is in the background.
+  // Tauri reports focus even when the webview visibility event does not fire.
+  useEffect(() => {
+    if (!windowWorkspaceId) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    const refreshOnFocus = () => {
+      if (cancelled) return;
+      const workspaceId = windowWorkspaceIdRef.current;
+      if (!workspaceId) return;
+      void refreshStatuses(workspaceId);
+      setWorktreeGeneration((n) => n + 1);
+      setViewGeneration((n) => n + 1);
+      if (selectedIdRef.current) {
+        void refreshBranches(selectedIdRef.current);
+      }
+    };
+
+    void getCurrentWindow()
+      .onFocusChanged(({ payload: focused }) => {
+        if (focused) refreshOnFocus();
+      })
+      .then((off) => {
+        if (cancelled) off();
+        else unlisten = off;
+      })
+      .catch(() => {
+        // Browser preview has no native window focus events.
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [windowWorkspaceId, refreshStatuses, refreshBranches]);
+
   const selected = useMemo(
     () => statuses.find((s) => s.repositoryId === selectedId) ?? null,
     [statuses, selectedId],
