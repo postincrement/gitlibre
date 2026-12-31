@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
-    "test:rust": "cargo test --workspace"
+    "test:rust": "cargo test --workspace",
+    "fetch:bridge": "node scripts/fetch-cursor-sdk-bridge.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

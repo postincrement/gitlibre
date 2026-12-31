@@ -5,11 +5,17 @@ use std::sync::Mutex;
 
 const KEYRING_SERVICE: &str = "com.gitlibre.desktop";
 
+/// Keychain entry for the Cursor API key used by local AI features.
+pub const CURSOR_API_KEY_SECRET: &str = "ai.cursor.api_key";
+
 /// Stores account secrets outside the JSON config (OS keychain in production).
 pub trait SecretStore: Send + Sync {
     fn set_token(&self, account_id: AccountId, token: &str) -> CoreResult<()>;
     fn get_token(&self, account_id: AccountId) -> CoreResult<Option<String>>;
     fn delete_token(&self, account_id: AccountId) -> CoreResult<()>;
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()>;
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>>;
+    fn delete_secret(&self, key: &str) -> CoreResult<()>;
 }
 
 /// macOS Keychain / Windows Credential Manager / Linux secret service via `keyring`.
@@ -21,7 +27,11 @@ impl KeyringSecretStore {
     }
 
     fn entry(account_id: AccountId) -> CoreResult<keyring::Entry> {
-        keyring::Entry::new(KEYRING_SERVICE, &account_id.to_string()).map_err(|e| {
+        Self::named_entry(&account_id.to_string())
+    }
+
+    fn named_entry(key: &str) -> CoreResult<keyring::Entry> {
+        keyring::Entry::new(KEYRING_SERVICE, key).map_err(|e| {
             CoreError::new(
                 ErrorCode::KeychainFailed,
                 format!("Could not open keychain entry: {e}"),
@@ -60,7 +70,33 @@ impl SecretStore for KeyringSecretStore {
     }
 
     fn delete_token(&self, account_id: AccountId) -> CoreResult<()> {
-        let entry = Self::entry(account_id)?;
+        self.delete_secret(&account_id.to_string())
+    }
+
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()> {
+        let entry = Self::named_entry(key)?;
+        entry.set_password(value).map_err(|e| {
+            CoreError::new(
+                ErrorCode::KeychainFailed,
+                format!("Could not store token in keychain: {e}"),
+            )
+        })
+    }
+
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>> {
+        let entry = Self::named_entry(key)?;
+        match entry.get_password() {
+            Ok(token) => Ok(Some(token)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(CoreError::new(
+                ErrorCode::KeychainFailed,
+                format!("Could not read token from keychain: {e}"),
+            )),
+        }
+    }
+
+    fn delete_secret(&self, key: &str) -> CoreResult<()> {
+        let entry = Self::named_entry(key)?;
         match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(keyring::Error::NoEntry) => Ok(()),
@@ -75,7 +111,7 @@ impl SecretStore for KeyringSecretStore {
 /// In-memory secret store for unit tests (never used for real tokens in production).
 #[derive(Debug, Default)]
 pub struct MemorySecretStore {
-    inner: Mutex<HashMap<AccountId, String>>,
+    inner: Mutex<HashMap<String, String>>,
 }
 
 impl MemorySecretStore {
@@ -86,27 +122,39 @@ impl MemorySecretStore {
 
 impl SecretStore for MemorySecretStore {
     fn set_token(&self, account_id: AccountId, token: &str) -> CoreResult<()> {
-        self.inner
-            .lock()
-            .map_err(|_| CoreError::new(ErrorCode::Internal, "secret store lock poisoned"))?
-            .insert(account_id, token.to_string());
-        Ok(())
+        self.set_secret(&account_id.to_string(), token)
     }
 
     fn get_token(&self, account_id: AccountId) -> CoreResult<Option<String>> {
+        self.get_secret(&account_id.to_string())
+    }
+
+    fn delete_token(&self, account_id: AccountId) -> CoreResult<()> {
+        self.delete_secret(&account_id.to_string())
+    }
+
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()> {
+        self.inner
+            .lock()
+            .map_err(|_| CoreError::new(ErrorCode::Internal, "secret store lock poisoned"))?
+            .insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>> {
         Ok(self
             .inner
             .lock()
             .map_err(|_| CoreError::new(ErrorCode::Internal, "secret store lock poisoned"))?
-            .get(&account_id)
+            .get(key)
             .cloned())
     }
 
-    fn delete_token(&self, account_id: AccountId) -> CoreResult<()> {
+    fn delete_secret(&self, key: &str) -> CoreResult<()> {
         self.inner
             .lock()
             .map_err(|_| CoreError::new(ErrorCode::Internal, "secret store lock poisoned"))?
-            .remove(&account_id);
+            .remove(key);
         Ok(())
     }
 }
@@ -127,5 +175,20 @@ mod tests {
         );
         store.delete_token(id).unwrap();
         assert!(store.get_token(id).unwrap().is_none());
+    }
+
+    #[test]
+    fn memory_named_secret_round_trip() {
+        let store = MemorySecretStore::new();
+        assert!(store.get_secret(CURSOR_API_KEY_SECRET).unwrap().is_none());
+        store
+            .set_secret(CURSOR_API_KEY_SECRET, "cursor-test-key")
+            .unwrap();
+        assert_eq!(
+            store.get_secret(CURSOR_API_KEY_SECRET).unwrap().as_deref(),
+            Some("cursor-test-key")
+        );
+        store.delete_secret(CURSOR_API_KEY_SECRET).unwrap();
+        assert!(store.get_secret(CURSOR_API_KEY_SECRET).unwrap().is_none());
     }
 }

@@ -16,6 +16,9 @@ dist-ssr
 /target
 **/target
 
+# Downloaded Cursor SDK bridge sidecar (fetched by scripts/fetch-cursor-sdk-bridge.mjs)
+src-tauri/binaries/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

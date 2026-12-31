@@ -1718,3 +1718,105 @@ pub async fn fetch_workspace(
     let _ = app.emit("workspace-fetch-finished", &finished);
     Ok(finished)
 }
+
+#[tauri::command]
+pub fn has_cursor_api_key(state: State<'_, AppState>) -> CmdResult<bool> {
+    state.has_cursor_api_key()
+}
+
+#[tauri::command]
+pub fn set_cursor_api_key(key: String, state: State<'_, AppState>) -> CmdResult<()> {
+    state.set_cursor_api_key(&key)
+}
+
+#[tauri::command]
+pub fn clear_cursor_api_key(state: State<'_, AppState>) -> CmdResult<()> {
+    state.clear_cursor_api_key()
+}
+
+#[tauri::command]
+pub async fn sign_in_with_cursor(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    state
+        .ai_login_cancel
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let handshake = crate::ai::login::create_login_handshake()?;
+    app.opener()
+        .open_url(&handshake.login_url, None::<&str>)
+        .map_err(|err| AppErrorDto {
+            code: "process_failed".into(),
+            message: format!(
+                "Could not open the Cursor sign-in page: {err}. Open this URL: {}",
+                handshake.login_url
+            ),
+        })?;
+    let api_key =
+        crate::ai::login::complete_cursor_login(&handshake, &state.ai_login_cancel).await?;
+    state.set_cursor_api_key(&api_key)?;
+    if !state.has_cursor_api_key()? {
+        return Err(AppErrorDto {
+            code: "keychain_failed".into(),
+            message: "Cursor sign-in finished, but GitLibre could not keep the API key.".into(),
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_cursor_sign_in(state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .ai_login_cancel
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn generate_commit_message(
+    id: RepositoryId,
+    amend: bool,
+    model: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<String> {
+    let path = repo_path(&state, id)?;
+    let api_key = state.cursor_api_key()?.ok_or_else(|| AppErrorDto {
+        code: "authentication_failed".into(),
+        message: "Add a Cursor API key in Settings to generate commit messages.".into(),
+    })?;
+    let install_dir = crate::ai::bridge_install_dir(&state.config_dir);
+    let cancel = state.ai_cancel.clone();
+    let result = crate::ai::generate_commit_message(
+        &path,
+        crate::ai::GenerateCommitMessageRequest { amend, model },
+        api_key,
+        &state.ai_bridge,
+        &install_dir,
+        cancel,
+        |agent_id, run_id| {
+            if let Ok(mut slot) = state.ai_run.lock() {
+                *slot = Some(crate::state::ActiveAiRun { agent_id, run_id });
+            }
+        },
+    )
+    .await;
+    if let Ok(mut slot) = state.ai_run.lock() {
+        *slot = None;
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn cancel_generate_commit_message(state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .ai_cancel
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let active = state.ai_run.lock().ok().and_then(|slot| slot.clone());
+    if let Some(run) = active {
+        state
+            .ai_bridge
+            .cancel_run(&run.agent_id, &run.run_id)
+            .await?;
+    }
+    Ok(())
+}

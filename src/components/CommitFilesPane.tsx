@@ -22,6 +22,7 @@ import {
   updateCommitDraft,
 } from "../lib/commitDraft";
 import { formatError } from "../lib/formatError";
+import { loadAiModel } from "../lib/aiSettings";
 import {
   formatCommitTime,
   isUncommittedCommit,
@@ -140,6 +141,8 @@ interface CommitFilesPaneProps {
   commitComposerRequest?: number;
   /** Called after the commit pane has expanded and focused the message. */
   onCommitComposerFocused?: () => void;
+  /** Open Settings on the AI tab when a Cursor API key is missing. */
+  onOpenAiSettings?: () => void;
 }
 
 export function CommitFilesPane({
@@ -157,6 +160,7 @@ export function CommitFilesPane({
   contentGeneration = 0,
   commitComposerRequest = 0,
   onCommitComposerFocused,
+  onOpenAiSettings,
 }: CommitFilesPaneProps) {
   /** All selected file rows (multi-select). */
   const [selection, setSelection] = useState<CommitFileChange[]>([]);
@@ -171,6 +175,7 @@ export function CommitFilesPane({
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [commitProgress, setCommitProgress] = useState<{
     title: string;
     message: string;
@@ -612,6 +617,43 @@ export function CommitFilesPane({
       } catch {
         /* leave message as-is */
       }
+    }
+  }
+
+  async function handleGenerateMessage() {
+    if (generating) {
+      try {
+        await api.cancelGenerateCommitMessage();
+      } catch {
+        /* the generate call will surface the cancel */
+      }
+      return;
+    }
+    try {
+      const hasKey = await api.hasCursorApiKey();
+      if (!hasKey) {
+        onOpenAiSettings?.();
+        return;
+      }
+    } catch (e) {
+      setActionError(formatError(e));
+      return;
+    }
+    setActionError(null);
+    setGenerating(true);
+    setComposerExpanded(true);
+    try {
+      const next = await api.generateCommitMessage(
+        repositoryId,
+        amend,
+        loadAiModel(),
+      );
+      if (next.trim()) writeMessage(next);
+    } catch (e) {
+      const message = formatError(e);
+      if (!/cancelled/i.test(message)) setActionError(message);
+    } finally {
+      setGenerating(false);
     }
   }
 
@@ -1075,9 +1117,11 @@ export function CommitFilesPane({
               signCommit={signCommit}
               noVerify={noVerify}
               busy={busy}
+              generating={generating}
               canCommit={staged.length > 0 || amend}
               stagedCount={staged.length}
               actionError={actionError}
+              onGenerate={() => void handleGenerateMessage()}
               onMessageChange={writeMessage}
               onExpandedChange={setComposerExpanded}
               onAmendChange={(v) => void handleAmendChange(v)}
@@ -1633,9 +1677,11 @@ function CommitForm({
   signCommit,
   noVerify,
   busy,
+  generating,
   canCommit,
   stagedCount,
   actionError,
+  onGenerate,
   onMessageChange,
   onExpandedChange,
   onAmendChange,
@@ -1655,9 +1701,11 @@ function CommitForm({
   signCommit: boolean;
   noVerify: boolean;
   busy: boolean;
+  generating: boolean;
   canCommit: boolean;
   stagedCount: number;
   actionError: string | null;
+  onGenerate: () => void;
   onMessageChange: (v: string) => void;
   onExpandedChange: (expanded: boolean) => void;
   onAmendChange: (v: boolean) => void;
@@ -1743,7 +1791,7 @@ function CommitForm({
             if (next && formRef.current?.contains(next)) return;
             onExpandedChange(false);
           }}
-          disabled={busy}
+          disabled={busy || generating}
         />
         {expanded && actionError && (
           <p className="shrink-0 text-[11px] text-danger">{actionError}</p>
@@ -1781,6 +1829,14 @@ function CommitForm({
           </p>
         </div>
         <div className="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            className="btn-secondary px-2 py-1 text-[11px]"
+            disabled={busy || (!generating && stagedCount === 0 && !amend)}
+            onClick={onGenerate}
+          >
+            {generating ? "Cancel" : "Generate"}
+          </button>
           <div className="relative" ref={optionsRef}>
             <button
               type="button"
@@ -1831,7 +1887,7 @@ function CommitForm({
           <button
             type="submit"
             className="btn-primary"
-            disabled={commitDisabled}
+            disabled={commitDisabled || generating}
           >
             {amend ? "Amend" : "Commit"}
           </button>
@@ -1843,9 +1899,17 @@ function CommitForm({
             {stagedCount} staged
           </span>
           <button
+            type="button"
+            className="btn-secondary shrink-0 px-3 py-1 text-[12px]"
+            disabled={busy || (!generating && stagedCount === 0 && !amend)}
+            onClick={onGenerate}
+          >
+            {generating ? "Cancel" : "Generate"}
+          </button>
+          <button
             type="submit"
             className="btn-primary shrink-0 px-3 py-1 text-[12px]"
-            disabled={commitDisabled}
+            disabled={commitDisabled || generating}
           >
             {amend ? "Amend" : "Commit"}
           </button>

@@ -1,4 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as api from "../lib/api";
+import { formatError } from "../lib/formatError";
+import {
+  DEFAULT_AI_MODEL,
+  loadAiModel,
+  persistAiModel,
+} from "../lib/aiSettings";
 import {
   applyThemePreference,
   loadThemePreference,
@@ -23,9 +30,10 @@ import { Modal } from "./Modal";
 
 interface SettingsPanelProps {
   onClose: () => void;
+  initialTab?: SettingsTab;
 }
 
-type SettingsTab = "ui" | "colours";
+export type SettingsTab = "ui" | "colours" | "ai";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "light", label: "Light" },
@@ -49,8 +57,92 @@ const STATUS_COLOR_FIELDS: {
   { key: "tag", label: "Tag badge", letter: "t" },
 ];
 
-export function SettingsPanel({ onClose }: SettingsPanelProps) {
-  const [tab, setTab] = useState<SettingsTab>("ui");
+export function SettingsPanel({ onClose, initialTab = "ui" }: SettingsPanelProps) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [aiModel, setAiModel] = useState(() => loadAiModel());
+  const [aiKey, setAiKey] = useState("");
+  const [hasAiKey, setHasAiKey] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSaved, setAiSaved] = useState(false);
+  const [aiSigningIn, setAiSigningIn] = useState(false);
+  const aiStatusGen = useRef(0);
+
+  async function refreshAiKeyStatus() {
+    const gen = ++aiStatusGen.current;
+    const present = await api.hasCursorApiKey();
+    if (gen === aiStatusGen.current) setHasAiKey(present);
+    return present;
+  }
+
+  useEffect(() => {
+    void refreshAiKeyStatus().catch((err) => {
+      setAiError(formatError(err));
+    });
+  }, []);
+
+  async function saveAiKey() {
+    try {
+      setAiBusy(true);
+      setAiError(null);
+      setAiSaved(false);
+      await api.setCursorApiKey(aiKey);
+      setAiKey("");
+      const present = await refreshAiKeyStatus();
+      if (!present) {
+        throw new Error("GitLibre could not read the Cursor API key after saving it.");
+      }
+      setAiSaved(true);
+    } catch (err) {
+      setAiError(formatError(err));
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function clearAiKey() {
+    try {
+      setAiBusy(true);
+      setAiError(null);
+      setAiSaved(false);
+      await api.clearCursorApiKey();
+      await refreshAiKeyStatus();
+    } catch (err) {
+      setAiError(formatError(err));
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function signInWithCursor() {
+    try {
+      setAiBusy(true);
+      setAiSigningIn(true);
+      setAiError(null);
+      setAiSaved(false);
+      await api.signInWithCursor();
+      setAiKey("");
+      const present = await refreshAiKeyStatus();
+      if (!present) {
+        throw new Error("Cursor sign-in finished, but GitLibre could not read the saved key.");
+      }
+      setAiSaved(true);
+    } catch (err) {
+      const message = formatError(err);
+      if (!/cancelled/i.test(message)) setAiError(message);
+    } finally {
+      setAiSigningIn(false);
+      setAiBusy(false);
+    }
+  }
+
+  async function cancelCursorSignIn() {
+    try {
+      await api.cancelCursorSignIn();
+    } catch (err) {
+      setAiError(formatError(err));
+    }
+  }
   const [theme, setTheme] = useState<ThemePreference>(() => loadThemePreference());
   const [monospaceFilenames, setMonospaceFilenames] = useState(() =>
     loadMonospaceFilenames(),
@@ -85,6 +177,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         </TabButton>
         <TabButton active={tab === "colours"} onClick={() => setTab("colours")}>
           Colours
+        </TabButton>
+        <TabButton active={tab === "ai"} onClick={() => setTab("ai")}>
+          AI
         </TabButton>
       </div>
 
@@ -223,6 +318,103 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             </button>
           </section>
         </div>
+
+        <section
+          className={[
+            "space-y-3",
+            tab === "ai" ? "" : "invisible pointer-events-none",
+          ].join(" ")}
+          aria-hidden={tab !== "ai"}
+        >
+          <p className="text-sm text-ink-muted">
+            GitLibre uses a local Cursor agent to draft commit messages. The
+            agent runs on this machine, but the staged diff is sent to
+            Cursor-hosted models. Sign in with Cursor to mint a key for
+            GitLibre, or paste an existing API key. The key is stored in the OS
+            keychain.
+          </p>
+          {aiError && (
+            <div className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+              {aiError}
+            </div>
+          )}
+          <label className="block text-sm text-ink">
+            Cursor API key
+            <input
+              type="password"
+              className="mt-1 w-full rounded-md border border-border bg-surface-overlay px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
+              value={aiKey}
+              placeholder={hasAiKey ? "Key saved in keychain" : "Paste a Cursor API key"}
+              autoComplete="off"
+              spellCheck={false}
+              tabIndex={tab === "ai" ? 0 : -1}
+              onChange={(e) => setAiKey(e.target.value)}
+            />
+          </label>
+          <p className="text-xs text-ink-muted">
+            {aiSigningIn
+              ? "Complete sign-in in your browser. GitLibre will store the minted key when Cursor finishes."
+              : hasAiKey
+                ? "A key is currently saved."
+                : "No key is saved yet."}
+            {aiSaved ? " Saved." : ""}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {aiSigningIn ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                tabIndex={tab === "ai" ? 0 : -1}
+                onClick={() => void cancelCursorSignIn()}
+              >
+                Cancel sign-in
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={aiBusy}
+                tabIndex={tab === "ai" ? 0 : -1}
+                onClick={() => void signInWithCursor()}
+              >
+                Sign in with Cursor
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={aiBusy || !aiKey.trim()}
+              tabIndex={tab === "ai" ? 0 : -1}
+              onClick={() => void saveAiKey()}
+            >
+              Save key
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={aiBusy || !hasAiKey}
+              tabIndex={tab === "ai" ? 0 : -1}
+              onClick={() => void clearAiKey()}
+            >
+              Remove key
+            </button>
+          </div>
+          <label className="block text-sm text-ink">
+            Model
+            <input
+              type="text"
+              className="mt-1 w-full rounded-md border border-border bg-surface-overlay px-2 py-1.5 font-mono text-sm text-ink outline-none focus:border-accent"
+              value={aiModel}
+              placeholder={DEFAULT_AI_MODEL}
+              spellCheck={false}
+              tabIndex={tab === "ai" ? 0 : -1}
+              onChange={(e) => {
+                setAiModel(e.target.value);
+                persistAiModel(e.target.value);
+              }}
+            />
+          </label>
+        </section>
       </div>
 
       <div className="mt-5 flex justify-end">

@@ -64,6 +64,8 @@ interface RepoDetailProps {
   onRefreshViews?: () => void;
   /** Refresh status (and sidebar dirty indicators) after local mutations. */
   onWorkingTreeChanged?: () => void;
+  /** Open Settings on the AI tab when a Cursor API key is missing. */
+  onOpenAiSettings?: () => void;
 }
 
 export function RepoDetail({
@@ -77,6 +79,7 @@ export function RepoDetail({
   onCommitComposerFocused,
   onRefreshViews,
   onWorkingTreeChanged,
+  onOpenAiSettings,
 }: RepoDetailProps) {
   const [commits, setCommits] = useState<CommitInfo[]>([]);
   const [loading, setLoading] = useState(false);
@@ -649,6 +652,7 @@ export function RepoDetail({
           pushTargetLabel={pushTargetLabel(status)}
           onWorkingTreeChanged={() => void refreshWorkingTree()}
           onCommitted={() => void refreshAfterCommit()}
+          onOpenAiSettings={onOpenAiSettings}
         />
       </main>
     );
@@ -705,6 +709,7 @@ export function RepoDetail({
             onWorkingTreeChanged={() => void refreshWorkingTree()}
             onCommitted={() => void refreshAfterCommit()}
             onSelectCommitId={selectCommitById}
+            onOpenAiSettings={onOpenAiSettings}
           />
         </div>
       </div>

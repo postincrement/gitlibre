@@ -6,7 +6,7 @@ import { RepoDetail } from "./components/RepoDetail";
 import { ConfirmModal, ProgressDialog } from "./components/Modal";
 import { AccountsPanel, AddAccountForm } from "./components/AccountsPanel";
 import { RepoAccountDialog } from "./components/RepoAccountDialog";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { StashDialog } from "./components/StashDialog";
 import {
   loadSidebarWidth,
@@ -102,6 +102,7 @@ export default function App() {
   /** Global accounts manager (menu bar). */
   const [showAccounts, setShowAccounts] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("ui");
   /** Repository whose per-repo account dialog is open (context menu). */
   const [accountsRepoId, setAccountsRepoId] = useState<RepositoryId | null>(null);
   const [detection, setDetection] = useState<DetectedAccount | null>(null);
@@ -423,6 +424,7 @@ export default function App() {
       unlisteners.push(
         await onMenuSettings(() => {
           if (cancelled) return;
+          setSettingsTab("ui");
           setShowSettings(true);
         }),
       );
@@ -845,7 +847,10 @@ export default function App() {
   ) : null;
 
   const settingsDialog = showSettings ? (
-    <SettingsPanel onClose={() => setShowSettings(false)} />
+    <SettingsPanel
+      initialTab={settingsTab}
+      onClose={() => setShowSettings(false)}
+    />
   ) : null;
 
   if (showSplash || !windowWorkspaceId) {
@@ -931,6 +936,10 @@ export default function App() {
           onWorkingTreeChanged={() => {
             if (windowWorkspaceId) void refreshStatuses(windowWorkspaceId);
             if (selectedId) void refreshBranches(selectedId);
+          }}
+          onOpenAiSettings={() => {
+            setSettingsTab("ai");
+            setShowSettings(true);
           }}
         />
       </div>

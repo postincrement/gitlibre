@@ -60,6 +60,25 @@ React + TypeScript + Vite + Tailwind.
 
 The UI never shells out to Git.
 
+## AI commit messages
+
+Stage 1 adds a **Generate** button on the commit composer. GitLibre collects
+the staged diffs, starts a local Cursor agent through the bundled
+`cursor-sdk-bridge` sidecar, and writes the returned text into the commit
+message field. The user can edit the draft before committing.
+
+- The Cursor API key is stored in the OS keychain under `ai.cursor.api_key`.
+  If a macOS debug build cannot read the key back from the keychain, GitLibre
+  keeps it in memory and writes a `0600` fallback file in the app config
+  directory.
+- **Sign in with Cursor** opens the Cursor login page, mints a GitLibre API
+  key, and stores that key. It does not read the Cursor app's existing session.
+- The agent is created with an empty tool list, so it can only return text.
+- A local Cursor agent still sends the staged diff to Cursor-hosted models.
+- The sidecar is fetched by `scripts/fetch-cursor-sdk-bridge.mjs` and is not
+  committed to git. If it is missing at runtime, GitLibre downloads the pinned
+  `v1.7.0` build into the app config directory.
+
 ## Data model
 
 Repositories live in a global registry. Workspaces hold `RepositoryId` lists, so one on-disk repo can appear in multiple workspaces without duplicating path metadata.

@@ -475,3 +475,39 @@ export async function fetchWorkspace(
 ): Promise<WorkspaceFetchFinishedEvent> {
   return invoke<WorkspaceFetchFinishedEvent>("fetch_workspace", { workspaceId });
 }
+
+export async function hasCursorApiKey(): Promise<boolean> {
+  return invoke<boolean>("has_cursor_api_key");
+}
+
+export async function setCursorApiKey(key: string): Promise<void> {
+  return invoke<void>("set_cursor_api_key", { key });
+}
+
+export async function clearCursorApiKey(): Promise<void> {
+  return invoke<void>("clear_cursor_api_key");
+}
+
+export async function signInWithCursor(): Promise<void> {
+  return invoke<void>("sign_in_with_cursor");
+}
+
+export async function cancelCursorSignIn(): Promise<void> {
+  return invoke<void>("cancel_cursor_sign_in");
+}
+
+export async function generateCommitMessage(
+  id: RepositoryId,
+  amend: boolean,
+  model?: string | null,
+): Promise<string> {
+  return invoke<string>("generate_commit_message", {
+    id,
+    amend,
+    model: model ?? null,
+  });
+}
+
+export async function cancelGenerateCommitMessage(): Promise<void> {
+  return invoke<void>("cancel_generate_commit_message");
+}

@@ -1,3 +1,4 @@
+mod ai;
 mod commands;
 #[cfg(target_os = "macos")]
 mod dock_menu;
@@ -25,7 +26,7 @@ pub fn run() {
             let config_path = config_dir.join("config.json");
 
             let store = ConfigStore::open(config_path).expect("failed to open config store");
-            app.manage(AppState::new(store));
+            app.manage(AppState::new(store, config_dir));
 
             let app_menu = menu::build_menu(app.handle())?;
             app.set_menu(app_menu)?;
@@ -97,6 +98,13 @@ pub fn run() {
             commands::fetch_workspace,
             commands::watch_repository,
             commands::unwatch_repository,
+            commands::has_cursor_api_key,
+            commands::set_cursor_api_key,
+            commands::clear_cursor_api_key,
+            commands::sign_in_with_cursor,
+            commands::cancel_cursor_sign_in,
+            commands::generate_commit_message,
+            commands::cancel_generate_commit_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GitLibre");

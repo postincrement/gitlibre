@@ -2,6 +2,7 @@
 //!
 //! This crate is intentionally independent of Tauri so it can be unit-tested and reused.
 
+pub mod ai_commit;
 pub mod auth;
 pub mod detect;
 pub mod error;
@@ -18,6 +19,10 @@ pub mod store;
 #[cfg(test)]
 pub(crate) mod testutil;
 
+pub use ai_commit::{
+    CommitMessagePromptInput, StagedFileDiff, build_commit_message_prompt, is_staged_change,
+    sanitize_commit_message,
+};
 pub use auth::{GitAuth, RemoteAuthSet};
 pub use detect::{
     DetectedRepoAccount, ParsedRemoteUrl, detect_repo_account, detect_repo_account_from_remote,
@@ -45,6 +50,8 @@ pub use models::{
 };
 pub use pull::{PullOutcome, list_conflicted_paths};
 pub use repo_icon::{RepoIcon, find_repo_icon};
-pub use secrets::{KeyringSecretStore, MemorySecretStore, SecretStore};
+pub use secrets::{
+    CURSOR_API_KEY_SECRET, KeyringSecretStore, MemorySecretStore, SecretStore,
+};
 pub use ssh_config::{ResolvedSshHost, SshConfigFile, resolve_alias};
 pub use store::ConfigStore;
