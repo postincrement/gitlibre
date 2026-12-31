@@ -104,6 +104,8 @@ const COMMIT_INFO_HEIGHT_KEY = "gitlibre.commitInfoPaneHeight.byWorkspace";
 
 export const DEFAULT_COMMIT_INFO_HEIGHT = 140;
 export const MIN_COMMIT_INFO_HEIGHT = 88;
+/** Expanded composer needs room for the message header, options, and Commit button. */
+export const MIN_COMMIT_COMPOSER_HEIGHT = 184;
 export const MAX_COMMIT_INFO_HEIGHT = 360;
 
 function readInfoHeights(): Record<string, number> {
@@ -148,21 +150,21 @@ export function fitCommitCardHeight(
   preferred: number,
   containerHeight: number,
   minSibling = 72,
+  minHeight = MIN_COMMIT_INFO_HEIGHT,
 ): number {
-  const preferredClamped = clampCommitInfoHeight(preferred);
+  const preferredClamped = clamp(preferred, minHeight, MAX_COMMIT_INFO_HEIGHT);
   if (containerHeight <= 0) return preferredClamped;
   const hardMax = Math.max(0, containerHeight - SPLIT_HANDLE_HEIGHT);
-  const softMax = Math.max(
-    MIN_COMMIT_INFO_HEIGHT,
-    hardMax - minSibling,
-  );
+  const softMax = Math.max(minHeight, hardMax - minSibling);
   const max = Math.min(
     MAX_COMMIT_INFO_HEIGHT,
     hardMax,
     Math.max(softMax, Math.min(preferredClamped, hardMax)),
   );
-  const min = Math.min(MIN_COMMIT_INFO_HEIGHT, max);
-  return clamp(preferredClamped, min, max);
+  // Keep the card at `minHeight` whenever the container can hold it, even if
+  // that leaves less room for the sibling pane.
+  const min = Math.min(minHeight, hardMax);
+  return clamp(preferredClamped, min, Math.max(min, max));
 }
 
 const STAGED_FILES_HEIGHT_KEY = "gitlibre.stagedFilesPaneHeight.byWorkspace";

@@ -33,6 +33,7 @@ export function withUncommittedPseudoCommit(
     shortId: "•••••••",
     parents: parentId ? [parentId] : [],
     subject: "Uncommitted changes",
+    body: "",
     authorName: "",
     authorEmail: "",
     authoredAt: "",

@@ -20,6 +20,7 @@ export function compareCommitInfo(compare: RevisionCompare): CommitInfo {
     shortId: `${revisionLabel(compare.from)}..${revisionLabel(compare.to)}`,
     parents: [],
     subject: compareSubject(compare),
+    body: "",
     authorName: "",
     authorEmail: "",
     authoredAt: "",

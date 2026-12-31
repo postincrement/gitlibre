@@ -4,6 +4,7 @@ const PUSH_KEY = "gitlibre.commit.pushImmediately";
 const SIGN_OFF_KEY = "gitlibre.commit.signOff";
 const SIGN_COMMIT_KEY = "gitlibre.commit.signCommit";
 const NO_VERIFY_KEY = "gitlibre.commit.noVerify";
+const BRIEF_MESSAGE_KEY = "gitlibre.commit.briefMessage";
 
 function readBool(key: string, fallback: boolean): boolean {
   try {
@@ -54,4 +55,12 @@ export function loadNoVerify(): boolean {
 
 export function persistNoVerify(value: boolean): void {
   writeBool(NO_VERIFY_KEY, value);
+}
+
+export function loadBriefCommitMessage(): boolean {
+  return readBool(BRIEF_MESSAGE_KEY, false);
+}
+
+export function persistBriefCommitMessage(value: boolean): void {
+  writeBool(BRIEF_MESSAGE_KEY, value);
 }

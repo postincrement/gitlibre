@@ -20,6 +20,7 @@ pub struct StagedFileDiff {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitMessagePromptInput {
     pub amend: bool,
+    pub brief: bool,
     pub head_message: Option<String>,
     pub files: Vec<StagedFileDiff>,
 }
@@ -30,9 +31,17 @@ pub fn build_commit_message_prompt(input: &CommitMessagePromptInput) -> String {
         "Write a Git commit message for the staged changes below.\n\
          Return only the commit message text.\n\
          Rules:\n\
-         - First line: concise subject in imperative mood, no trailing period, ideally 72 characters or fewer.\n\
-         - Optional blank line, then a body explaining why the change was made.\n\
-         - Do not wrap the message in markdown fences.\n\
+         - First line: concise subject in imperative mood, no trailing period, ideally 72 characters or fewer.\n",
+    );
+    if input.brief {
+        out.push_str(
+            "- Return only that subject line. Do not include a body or extra description.\n",
+        );
+    } else {
+        out.push_str("- Optional blank line, then a body explaining why the change was made.\n");
+    }
+    out.push_str(
+        "- Do not wrap the message in markdown fences.\n\
          - Do not add a preamble, labels, or commentary.\n\n",
     );
 
@@ -151,6 +160,16 @@ pub fn sanitize_commit_message(raw: &str) -> String {
     text.trim().to_string()
 }
 
+/// Keep only the subject line from a sanitized commit message.
+pub fn brief_commit_subject(message: &str) -> String {
+    message
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
 fn strip_markdown_fence(text: &str) -> Option<String> {
     let trimmed = text.trim();
     if !trimmed.starts_with("```") {
@@ -190,19 +209,36 @@ mod tests {
     fn prompt_includes_staged_files_and_diffs() {
         let prompt = build_commit_message_prompt(&CommitMessagePromptInput {
             amend: false,
+            brief: false,
             head_message: None,
             files: sample_files(),
         });
         assert!(prompt.contains("Staged files:"));
         assert!(prompt.contains("- M src/lib.rs"));
         assert!(prompt.contains("+new"));
+        assert!(prompt.contains("body explaining why"));
         assert!(!prompt.contains("amend of the latest commit"));
+        assert!(!prompt.contains("Do not include a body"));
+    }
+
+    #[test]
+    fn prompt_requests_brief_subject_only() {
+        let prompt = build_commit_message_prompt(&CommitMessagePromptInput {
+            amend: false,
+            brief: true,
+            head_message: None,
+            files: sample_files(),
+        });
+        assert!(prompt.contains("Return only that subject line"));
+        assert!(prompt.contains("Do not include a body"));
+        assert!(!prompt.contains("body explaining why"));
     }
 
     #[test]
     fn prompt_includes_amend_context() {
         let prompt = build_commit_message_prompt(&CommitMessagePromptInput {
             amend: true,
+            brief: false,
             head_message: Some("Fix login timeout".into()),
             files: sample_files(),
         });
@@ -215,6 +251,7 @@ mod tests {
         let huge = "x".repeat(MAX_FILE_DIFF_CHARS + 50);
         let prompt = build_commit_message_prompt(&CommitMessagePromptInput {
             amend: false,
+            brief: false,
             head_message: None,
             files: vec![StagedFileDiff {
                 status: "A".into(),
@@ -242,6 +279,14 @@ mod tests {
         assert_eq!(
             sanitize_commit_message("  Fix cache invalidation\n"),
             "Fix cache invalidation"
+        );
+    }
+
+    #[test]
+    fn brief_subject_keeps_first_line() {
+        assert_eq!(
+            brief_commit_subject("Add staged file listing\n\nShow staged paths in the commit pane."),
+            "Add staged file listing"
         );
     }
 }

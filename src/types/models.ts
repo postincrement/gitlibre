@@ -149,6 +149,7 @@ export interface CommitInfo {
   shortId: string;
   parents: string[];
   subject: string;
+  body: string;
   authorName: string;
   authorEmail: string;
   authoredAt: string;

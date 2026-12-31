@@ -20,8 +20,8 @@ pub mod store;
 pub(crate) mod testutil;
 
 pub use ai_commit::{
-    CommitMessagePromptInput, StagedFileDiff, build_commit_message_prompt, is_staged_change,
-    sanitize_commit_message,
+    CommitMessagePromptInput, StagedFileDiff, brief_commit_subject, build_commit_message_prompt,
+    is_staged_change, sanitize_commit_message,
 };
 pub use auth::{GitAuth, RemoteAuthSet};
 pub use detect::{

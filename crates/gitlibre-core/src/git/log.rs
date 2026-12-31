@@ -17,6 +17,9 @@ pub struct CommitInfo {
     pub short_id: String,
     pub parents: Vec<String>,
     pub subject: String,
+    /// Commit message body after the subject line. Empty when the commit has no body.
+    #[serde(default)]
+    pub body: String,
     pub author_name: String,
     pub author_email: String,
     pub authored_at: String,
@@ -277,6 +280,7 @@ fn commit_to_info(commit: &git2::Commit<'_>, refs: Option<&Vec<String>>) -> Comm
         short_id: id.chars().take(7).collect(),
         parents: commit.parent_ids().map(|oid| oid.to_string()).collect(),
         subject: commit.summary().ok().flatten().unwrap_or("").to_string(),
+        body: commit_body(commit),
         author_name: author.name().unwrap_or("").to_string(),
         author_email: author.email().unwrap_or("").to_string(),
         authored_at: format_signature_time(&author.when()),
@@ -351,11 +355,22 @@ fn parse_commit_record(record: &str) -> Option<CommitInfo> {
         short_id,
         parents,
         subject,
+        body: String::new(),
         author_name,
         author_email,
         authored_at,
         refs: parse_decorations(refs_raw),
     })
+}
+
+fn commit_body(commit: &git2::Commit<'_>) -> String {
+    let message = commit.message().unwrap_or("");
+    let summary = commit.summary().ok().flatten().unwrap_or("");
+    message
+        .strip_prefix(summary)
+        .unwrap_or(message)
+        .trim()
+        .to_string()
 }
 
 fn parse_decorations(raw: &str) -> Vec<String> {
@@ -427,7 +442,12 @@ mod tests {
         std::fs::create_dir_all(&repo_path).unwrap();
         let repo = testutil::init_repo(&repo_path);
         testutil::set_identity(&repo, "Dev", "dev@example.com");
-        testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        testutil::commit_file(
+            &repo,
+            "a.txt",
+            "one\n",
+            "first\n\nInclude the full commit body.",
+        );
         let first = repo.head().unwrap().peel_to_commit().unwrap();
         repo.branch("feature", &first, false).unwrap();
         testutil::commit_file(&repo, "a.txt", "two\n", "second on main");
@@ -440,6 +460,11 @@ mod tests {
             .unwrap();
 
         let commits = list_commits(&repo_path, Some(50), None).await.unwrap();
+        let first_commit = commits
+            .iter()
+            .find(|commit| commit.subject == "first")
+            .expect("first commit");
+        assert_eq!(first_commit.body, "Include the full commit body.");
         let page = list_commits(&repo_path, Some(2), Some(1)).await.unwrap();
         assert_eq!(page.len(), 2);
         assert_eq!(page[0].id, commits[1].id);

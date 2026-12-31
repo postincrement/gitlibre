@@ -1777,6 +1777,7 @@ pub async fn generate_commit_message(
     id: RepositoryId,
     amend: bool,
     model: Option<String>,
+    brief: Option<bool>,
     state: State<'_, AppState>,
 ) -> CmdResult<String> {
     let path = repo_path(&state, id)?;
@@ -1788,7 +1789,11 @@ pub async fn generate_commit_message(
     let cancel = state.ai_cancel.clone();
     let result = crate::ai::generate_commit_message(
         &path,
-        crate::ai::GenerateCommitMessageRequest { amend, model },
+        crate::ai::GenerateCommitMessageRequest {
+            amend,
+            model,
+            brief: brief.unwrap_or(false),
+        },
         api_key,
         &state.ai_bridge,
         &install_dir,

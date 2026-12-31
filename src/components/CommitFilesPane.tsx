@@ -37,6 +37,7 @@ import {
   loadCommitInfoHeight,
   loadFilesListWidth,
   loadStagedFilesPaneHeight,
+  MIN_COMMIT_COMPOSER_HEIGHT,
   persistCommitInfoHeight,
   persistFilesListWidth,
   persistStagedFilesPaneHeight,
@@ -48,10 +49,12 @@ import {
 } from "../lib/fileSelection";
 import { isImagePath } from "../lib/imagePath";
 import {
+  loadBriefCommitMessage,
   loadNoVerify,
   loadPushImmediately,
   loadSignCommit,
   loadSignOff,
+  persistBriefCommitMessage,
   persistNoVerify,
   persistPushImmediately,
   persistSignCommit,
@@ -201,6 +204,7 @@ export function CommitFilesPane({
   const [signOff, setSignOff] = useState(() => loadSignOff());
   const [signCommit, setSignCommit] = useState(() => loadSignCommit());
   const [noVerify, setNoVerify] = useState(() => loadNoVerify());
+  const [briefMessage, setBriefMessage] = useState(() => loadBriefCommitMessage());
   const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null);
   const [pendingFileAction, setPendingFileAction] =
     useState<PendingFileAction | null>(null);
@@ -233,6 +237,8 @@ export function CommitFilesPane({
   const sawFilesLoadingRef = useRef(false);
 
   const uncommitted = commit ? isUncommittedCommit(commit) : false;
+  const composerHasContent = Boolean(message.trim()) || generating;
+  const composerOpen = composerExpanded || composerHasContent;
   const [separateUntracked, setSeparateUntracked] = useState(() =>
     loadSeparateUntrackedList(),
   );
@@ -342,19 +348,23 @@ export function CommitFilesPane({
     observer.observe(pane);
     if (filesColumn) observer.observe(filesColumn);
     return () => observer.disconnect();
-  }, [commit, uncommitted, composerExpanded]);
+  }, [commit, uncommitted, composerOpen]);
 
   const visibleInfoHeight = fitCommitCardHeight(infoHeight, filesColumnHeight);
+  const composerMinHeight = actionError
+    ? MIN_COMMIT_COMPOSER_HEIGHT + 24
+    : MIN_COMMIT_COMPOSER_HEIGHT;
   const visibleComposerHeight = fitCommitCardHeight(
-    composerExpanded ? infoHeight : composerHeight,
+    composerOpen ? infoHeight : composerHeight,
     paneHeight,
     120,
+    composerMinHeight,
   );
 
   useEffect(() => {
-    if (!composerExpanded) return;
+    if (!composerOpen) return;
     setComposerHeight(visibleComposerHeight);
-  }, [composerExpanded, visibleComposerHeight]);
+  }, [composerOpen, visibleComposerHeight]);
 
   useEffect(() => {
     if (!commitComposerRequest || !uncommitted) return;
@@ -578,10 +588,15 @@ export function CommitFilesPane({
       ? (paneRef.current?.clientHeight ?? 0)
       : (filesColumnRef.current?.clientHeight ?? 0);
     const reserved = uncommitted ? 120 : 72;
+    const minHeight = uncommitted
+      ? actionError
+        ? MIN_COMMIT_COMPOSER_HEIGHT + 24
+        : MIN_COMMIT_COMPOSER_HEIGHT
+      : undefined;
     setInfoHeight((prev) =>
-      fitCommitCardHeight(prev - deltaY, container, reserved),
+      fitCommitCardHeight(prev - deltaY, container, reserved, minHeight),
     );
-  }, [uncommitted]);
+  }, [uncommitted, actionError]);
 
   const onInfoHeightDragEnd = useCallback(() => {
     persistCommitInfoHeight(workspaceId, infoHeightRef.current);
@@ -647,6 +662,7 @@ export function CommitFilesPane({
         repositoryId,
         amend,
         loadAiModel(),
+        briefMessage,
       );
       if (next.trim()) writeMessage(next);
     } catch (e) {
@@ -1094,28 +1110,33 @@ export function CommitFilesPane({
 
       {showCommitComposer && (
         <>
-          {composerExpanded && (
+          {composerOpen && (
             <VerticalSplitHandle
               onDrag={onInfoHeightDrag}
               onDragEnd={onInfoHeightDragEnd}
             />
           )}
           <div
-            className="shrink-0 overflow-auto border-t border-border bg-surface/40"
+            className={
+              composerOpen
+                ? "shrink-0 overflow-hidden border-t border-border bg-surface/40"
+                : "shrink-0 overflow-auto border-t border-border bg-surface/40"
+            }
             style={
-              composerExpanded ? { height: visibleComposerHeight } : undefined
+              composerOpen ? { height: visibleComposerHeight } : undefined
             }
           >
             <CommitForm
               message={message}
               messageRef={commitMessageRef}
               amend={amend}
-              expanded={composerExpanded}
+              expanded={composerOpen}
               pushImmediately={pushImmediately}
               pushTargetLabel={pushTargetLabel}
               signOff={signOff}
               signCommit={signCommit}
               noVerify={noVerify}
+              briefMessage={briefMessage}
               busy={busy}
               generating={generating}
               canCommit={staged.length > 0 || amend}
@@ -1123,7 +1144,13 @@ export function CommitFilesPane({
               actionError={actionError}
               onGenerate={() => void handleGenerateMessage()}
               onMessageChange={writeMessage}
-              onExpandedChange={setComposerExpanded}
+              onExpandedChange={(next) => {
+                if (next) {
+                  setComposerExpanded(true);
+                  return;
+                }
+                if (!message.trim() && !generating) setComposerExpanded(false);
+              }}
               onAmendChange={(v) => void handleAmendChange(v)}
               onPushImmediatelyChange={(v) => {
                 setPushImmediately(v);
@@ -1140,6 +1167,10 @@ export function CommitFilesPane({
               onNoVerifyChange={(v) => {
                 setNoVerify(v);
                 persistNoVerify(v);
+              }}
+              onBriefMessageChange={(v) => {
+                setBriefMessage(v);
+                persistBriefCommitMessage(v);
               }}
               onSubmit={handleCommit}
             />
@@ -1666,6 +1697,69 @@ function MenuItem({
   );
 }
 
+function GenerateMessageButton({
+  generating,
+  disabled,
+  onClick,
+}: {
+  generating: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const label = generating
+    ? "Cancel commit message generation"
+    : "Generate commit message";
+  return (
+    <button
+      type="button"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors enabled:hover:bg-surface-overlay enabled:hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+    >
+      {generating ? <IconHourglass /> : <IconMagicWand />}
+    </button>
+  );
+}
+
+function generateIconProps() {
+  return {
+    width: 16,
+    height: 16,
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.75,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+}
+
+function IconMagicWand() {
+  return (
+    <svg {...generateIconProps()}>
+      <path d="M3.2 12.8 10.4 5.6" />
+      <path d="M9.3 4.5 11.5 6.7" />
+      <path d="M12.2 2.2v2.2M11.1 3.3h2.2" />
+      <path d="M13.6 6.1v1.5M12.85 6.85h1.5" />
+      <path d="M10.4 1.6v1.3M9.75 2.25h1.3" />
+    </svg>
+  );
+}
+
+function IconHourglass() {
+  return (
+    <svg {...generateIconProps()} className="animate-spin">
+      <path d="M4.2 2.5h7.6" />
+      <path d="M4.2 13.5h7.6" />
+      <path d="M5 2.5c0 2.4 1.4 3.7 3 5.5 1.6-1.8 3-3.1 3-5.5" />
+      <path d="M5 13.5c0-2.4 1.4-3.7 3-5.5 1.6 1.8 3 3.1 3 5.5" />
+    </svg>
+  );
+}
+
 function CommitForm({
   message,
   messageRef,
@@ -1676,6 +1770,7 @@ function CommitForm({
   signOff,
   signCommit,
   noVerify,
+  briefMessage,
   busy,
   generating,
   canCommit,
@@ -1689,6 +1784,7 @@ function CommitForm({
   onSignOffChange,
   onSignCommitChange,
   onNoVerifyChange,
+  onBriefMessageChange,
   onSubmit,
 }: {
   message: string;
@@ -1700,6 +1796,7 @@ function CommitForm({
   signOff: boolean;
   signCommit: boolean;
   noVerify: boolean;
+  briefMessage: boolean;
   busy: boolean;
   generating: boolean;
   canCommit: boolean;
@@ -1713,6 +1810,7 @@ function CommitForm({
   onSignOffChange: (v: boolean) => void;
   onSignCommitChange: (v: boolean) => void;
   onNoVerifyChange: (v: boolean) => void;
+  onBriefMessageChange: (v: boolean) => void;
   onSubmit: (e: FormEvent) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -1770,8 +1868,15 @@ function CommitForm({
         }
       >
         {expanded && (
-          <div className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-ink-muted">
-            Commit message
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+              Commit message
+            </div>
+            <GenerateMessageButton
+              generating={generating}
+              disabled={busy || (!generating && stagedCount === 0 && !amend)}
+              onClick={onGenerate}
+            />
           </div>
         )}
         <textarea
@@ -1789,6 +1894,7 @@ function CommitForm({
           onBlur={(e) => {
             const next = e.relatedTarget as Node | null;
             if (next && formRef.current?.contains(next)) return;
+            if (message.trim() || generating) return;
             onExpandedChange(false);
           }}
           disabled={busy || generating}
@@ -1798,7 +1904,7 @@ function CommitForm({
         )}
       </div>
       {expanded ? (
-      <div className="flex w-full shrink-0 flex-col justify-between gap-2 sm:w-64">
+      <div className="flex w-full shrink-0 flex-col justify-between gap-2 sm:w-64 sm:min-h-0">
         <div className="space-y-1.5">
           <label className="flex items-start gap-2 text-[11px] text-ink">
             <input
@@ -1823,20 +1929,24 @@ function CommitForm({
             />
             Amend latest commit
           </label>
+          <label
+            className="flex items-center gap-2 text-[11px] text-ink"
+            title="Generate a subject line only, without a full description"
+          >
+            <input
+              type="checkbox"
+              checked={briefMessage}
+              onChange={(e) => onBriefMessageChange(e.target.checked)}
+              disabled={busy || generating}
+            />
+            Brief commit message
+          </label>
           <p className="text-[11px] text-ink-muted">
             {stagedCount} staged
             {optionHints.length > 0 ? ` · ${optionHints.join(", ")}` : ""}
           </p>
         </div>
-        <div className="flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            className="btn-secondary px-2 py-1 text-[11px]"
-            disabled={busy || (!generating && stagedCount === 0 && !amend)}
-            onClick={onGenerate}
-          >
-            {generating ? "Cancel" : "Generate"}
-          </button>
+        <div className="flex shrink-0 items-center justify-end gap-1.5">
           <div className="relative" ref={optionsRef}>
             <button
               type="button"
@@ -1887,7 +1997,7 @@ function CommitForm({
           <button
             type="submit"
             className="btn-primary"
-            disabled={commitDisabled || generating}
+            disabled={commitDisabled}
           >
             {amend ? "Amend" : "Commit"}
           </button>
@@ -1895,21 +2005,18 @@ function CommitForm({
       </div>
       ) : (
         <>
+          <GenerateMessageButton
+            generating={generating}
+            disabled={busy || (!generating && stagedCount === 0 && !amend)}
+            onClick={onGenerate}
+          />
           <span className="shrink-0 text-[11px] text-ink-muted">
             {stagedCount} staged
           </span>
           <button
-            type="button"
-            className="btn-secondary shrink-0 px-3 py-1 text-[12px]"
-            disabled={busy || (!generating && stagedCount === 0 && !amend)}
-            onClick={onGenerate}
-          >
-            {generating ? "Cancel" : "Generate"}
-          </button>
-          <button
             type="submit"
             className="btn-primary shrink-0 px-3 py-1 text-[12px]"
-            disabled={commitDisabled || generating}
+            disabled={commitDisabled}
           >
             {amend ? "Amend" : "Commit"}
           </button>
@@ -1979,6 +2086,11 @@ function CommitInfoPanel({
         Commit
       </div>
       <div className="font-medium leading-snug text-ink">{commit.subject}</div>
+      {commit.body?.trim() ? (
+        <pre className="whitespace-pre-wrap font-sans text-[11px] leading-snug text-ink-muted">
+          {commit.body.trim()}
+        </pre>
+      ) : null}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
         <dt className="text-ink-muted">Hash</dt>
         <dd className="min-w-0 truncate font-mono text-ink" title={commit.id}>

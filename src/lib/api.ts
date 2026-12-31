@@ -500,11 +500,13 @@ export async function generateCommitMessage(
   id: RepositoryId,
   amend: boolean,
   model?: string | null,
+  brief = false,
 ): Promise<string> {
   return invoke<string>("generate_commit_message", {
     id,
     amend,
     model: model ?? null,
+    brief,
   });
 }
 

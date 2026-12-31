@@ -3,8 +3,8 @@ use super::DEFAULT_AI_MODEL;
 use crate::dto::{AppErrorDto, CmdResult};
 use gitlibre_core::{
     ChangeArea, CommitMessagePromptInput, StagedFileDiff, UNCOMMITTED_COMMIT_ID,
-    build_commit_message_prompt, get_commit_file_diff_with_old_path, is_staged_change,
-    list_commit_files, read_head_commit_message, sanitize_commit_message,
+    brief_commit_subject, build_commit_message_prompt, get_commit_file_diff_with_old_path,
+    is_staged_change, list_commit_files, read_head_commit_message, sanitize_commit_message,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -17,6 +17,7 @@ use std::sync::Arc;
 pub struct GenerateCommitMessageRequest {
     pub amend: bool,
     pub model: Option<String>,
+    pub brief: bool,
 }
 
 pub async fn generate_commit_message(
@@ -80,6 +81,7 @@ pub async fn generate_commit_message(
 
     let prompt = build_commit_message_prompt(&CommitMessagePromptInput {
         amend: request.amend,
+        brief: request.brief,
         head_message,
         files: diffs,
     });
@@ -144,7 +146,10 @@ pub async fn generate_commit_message(
 
     bridge.close_agent(&agent_id).await;
     let raw = raw?;
-    let message = sanitize_commit_message(&raw);
+    let mut message = sanitize_commit_message(&raw);
+    if request.brief {
+        message = brief_commit_subject(&message);
+    }
     if message.is_empty() {
         return Err(AppErrorDto {
             code: "process_failed".into(),
