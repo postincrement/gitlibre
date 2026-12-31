@@ -840,6 +840,53 @@ pub async fn get_commit_file_diff(
     .map_err(AppErrorDto::from)
 }
 
+#[tauri::command]
+pub async fn list_revision_files(
+    id: RepositoryId,
+    from: String,
+    to: String,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<gitlibre_core::CommitFileChange>> {
+    let path = {
+        let store = lock_store(&state)?;
+        store
+            .get_repository(id)
+            .ok_or_else(|| AppErrorDto::from(CoreError::repository_not_found()))?
+            .path
+            .clone()
+    };
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    gitlibre_core::list_revision_files(&path, from.trim(), to.trim())
+        .await
+        .map_err(AppErrorDto::from)
+}
+
+#[tauri::command]
+pub async fn get_revision_file_diff(
+    id: RepositoryId,
+    from: String,
+    to: String,
+    path: String,
+    old_path: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<String> {
+    let repo_path = repo_path(&state, id)?;
+    if !repo_path.exists() {
+        return Ok(String::new());
+    }
+    gitlibre_core::get_revision_file_diff(
+        &repo_path,
+        from.trim(),
+        to.trim(),
+        path.trim(),
+        old_path.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    )
+    .await
+    .map_err(AppErrorDto::from)
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilePreviewDto {
@@ -878,6 +925,49 @@ pub async fn get_commit_file_preview(
         trimmed_path,
         trimmed_old,
         area,
+        status.as_deref().unwrap_or("M"),
+    )
+    .await
+    .map_err(AppErrorDto::from)?;
+
+    use base64::Engine;
+    let encode = |bytes: Vec<u8>, mime_path: &str| FilePreviewDto {
+        mime_type: mime_type_for_path(mime_path),
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+    };
+
+    Ok(FilePreviewPairDto {
+        before: pair
+            .before
+            .map(|b| encode(b, trimmed_old.unwrap_or(trimmed_path))),
+        after: pair.after.map(|b| encode(b, trimmed_path)),
+    })
+}
+
+#[tauri::command]
+pub async fn get_revision_file_preview(
+    id: RepositoryId,
+    from: String,
+    to: String,
+    path: String,
+    old_path: Option<String>,
+    status: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<FilePreviewPairDto> {
+    let repo_path = repo_path(&state, id)?;
+    if !repo_path.exists() {
+        return Err(AppErrorDto::from(CoreError::path_not_found(
+            repo_path.display(),
+        )));
+    }
+    let trimmed_path = path.trim();
+    let trimmed_old = old_path.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let pair = gitlibre_core::get_revision_file_bytes_pair(
+        &repo_path,
+        from.trim(),
+        to.trim(),
+        trimmed_path,
+        trimmed_old,
         status.as_deref().unwrap_or("M"),
     )
     .await

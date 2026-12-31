@@ -23,7 +23,8 @@ pub use log::{CommitInfo, list_commits, list_file_commits};
 pub use merge::{MergeOutcome, merge_local_branch};
 pub use show::{
     ChangeArea, CommitFileChange, FileBytesPair, UNCOMMITTED_COMMIT_ID, get_commit_file_bytes_pair,
-    get_commit_file_diff, get_commit_file_diff_with_old_path, list_commit_files,
+    get_commit_file_diff, get_commit_file_diff_with_old_path, get_revision_file_bytes_pair,
+    get_revision_file_diff, list_commit_files, list_revision_files,
 };
 pub use stage::{
     CommitOptions, commit_index, discard_paths, push_current_branch, read_head_commit_message,

@@ -31,9 +31,10 @@ pub use git::{
     StashEntry, UNCOMMITTED_COMMIT_ID, WorkingTreeStatus, add_to_gitignore, apply_stash,
     blame_file, checkout_revision, classify_repo_changes, commit_index, create_branch_at,
     create_tag_at, discard_paths, drop_stash, get_commit_file_bytes_pair, get_commit_file_diff,
-    get_commit_file_diff_with_old_path, inspect_repository, list_commit_files, list_commits,
-    list_file_commits, list_local_branches, list_local_branches_for_remote, list_remote_branches,
-    list_stashes, merge_local_branch, pop_stash, push_current_branch, read_commit_identity,
+    get_commit_file_diff_with_old_path, get_revision_file_bytes_pair, get_revision_file_diff,
+    inspect_repository, list_commit_files, list_commits, list_file_commits, list_local_branches,
+    list_local_branches_for_remote, list_remote_branches, list_revision_files, list_stashes,
+    merge_local_branch, pop_stash, push_current_branch, read_commit_identity,
     read_head_commit_message, remove_paths, repo_watch_roots, resolve_repo_path, save_stash,
     stage_paths, stop_tracking_paths, unstage_paths,
 };

@@ -26,6 +26,7 @@ import {
   formatCommitTime,
   isUncommittedCommit,
 } from "../lib/commitGraphLayout";
+import { compareSubject } from "../lib/revisionCompare";
 import { ProgressDialog } from "./Modal";
 import { isTagRef, TagBadge, tagDisplayName } from "./TagBadge";
 import {
@@ -120,6 +121,8 @@ interface CommitFilesPaneProps {
   workspaceId: WorkspaceId;
   repositoryId: RepositoryId;
   commit: CommitInfo | null;
+  /** When set, files and diffs are between these two revisions. */
+  compare?: { from: CommitInfo; to: CommitInfo } | null;
   files: CommitFileChange[];
   loading: boolean;
   error: string | null;
@@ -143,6 +146,7 @@ export function CommitFilesPane({
   workspaceId,
   repositoryId,
   commit,
+  compare = null,
   files,
   loading,
   error,
@@ -465,14 +469,23 @@ export function CommitFilesPane({
     void (async () => {
       if (wantsImage) {
         try {
-          const pair = await api.getCommitFilePreview(
-            repositoryId,
-            commit.id,
-            previewPath,
-            activeFile.oldPath,
-            activeFile.area ?? null,
-            activeFile.status,
-          );
+          const pair = compare
+            ? await api.getRevisionFilePreview(
+                repositoryId,
+                compare.from.id,
+                compare.to.id,
+                previewPath,
+                activeFile.oldPath,
+                activeFile.status,
+              )
+            : await api.getCommitFilePreview(
+                repositoryId,
+                commit.id,
+                previewPath,
+                activeFile.oldPath,
+                activeFile.area ?? null,
+                activeFile.status,
+              );
           if (cancelled) return;
           const toUrl = (p: api.FilePreview | null) =>
             p && p.mimeType.startsWith("image/")
@@ -491,13 +504,21 @@ export function CommitFilesPane({
       }
 
       try {
-        const text = await api.getCommitFileDiff(
-          repositoryId,
-          commit.id,
-          activeFile.path,
-          activeFile.oldPath,
-          activeFile.area ?? null,
-        );
+        const text = compare
+          ? await api.getRevisionFileDiff(
+              repositoryId,
+              compare.from.id,
+              compare.to.id,
+              activeFile.path,
+              activeFile.oldPath,
+            )
+          : await api.getCommitFileDiff(
+              repositoryId,
+              commit.id,
+              activeFile.path,
+              activeFile.oldPath,
+              activeFile.area ?? null,
+            );
         if (!cancelled) {
           setDiff(text);
           setDiffLoading(false);
@@ -514,7 +535,7 @@ export function CommitFilesPane({
     return () => {
       cancelled = true;
     };
-  }, [commit, repositoryId, activeFile, contentGeneration]);
+  }, [commit, compare, repositoryId, activeFile, contentGeneration]);
 
   const runMutation = useCallback(
     async (fn: () => Promise<void>, opts?: { committed?: boolean }) => {
@@ -808,8 +829,13 @@ export function CommitFilesPane({
         style={{ width: filesWidth }}
       >
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 border-b border-border bg-surface-raised/95 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wide text-ink-muted">
-            Files
+          <div
+            className={[
+              "shrink-0 border-b border-border bg-surface-raised/95 px-3 py-1.5 text-[10px] font-medium text-ink-muted",
+              compare ? "normal-case tracking-normal" : "uppercase tracking-wide",
+            ].join(" ")}
+          >
+            {compare ? compareSubject(compare) : "Files"}
           </div>
           {actionError && !showCommitComposer && (
             <p className="shrink-0 border-b border-border/60 px-3 py-1.5 text-[11px] text-danger">
@@ -985,10 +1011,14 @@ export function CommitFilesPane({
               className="shrink-0 overflow-auto border-t border-border bg-surface/40"
               style={{ height: visibleInfoHeight }}
             >
-              <CommitInfoPanel
-                commit={commit}
-                onSelectCommitId={onSelectCommitId}
-              />
+              {compare ? (
+                <CompareInfoPanel compare={compare} />
+              ) : (
+                <CommitInfoPanel
+                  commit={commit}
+                  onSelectCommitId={onSelectCommitId}
+                />
+              )}
             </div>
           </>
         )}
@@ -1825,6 +1855,43 @@ function CommitForm({
         <p className="basis-full text-[11px] text-danger">{actionError}</p>
       )}
     </form>
+  );
+}
+
+function CompareInfoPanel({
+  compare,
+}: {
+  compare: { from: CommitInfo; to: CommitInfo };
+}) {
+  const side = (commit: CommitInfo, label: string) => (
+    <>
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className="min-w-0 truncate text-ink" title={commit.id}>
+        {isUncommittedCommit(commit) ? (
+          "Uncommitted changes"
+        ) : (
+          <>
+            <span className="font-mono">{commit.shortId}</span>
+            <span className="text-ink-muted"> {commit.subject}</span>
+          </>
+        )}
+      </dd>
+    </>
+  );
+
+  return (
+    <div className="space-y-2 px-3 py-2 text-[12px]">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+        Compare
+      </div>
+      <div className="font-medium leading-snug text-ink">
+        {compareSubject(compare)}
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
+        {side(compare.from, "From")}
+        {side(compare.to, "To")}
+      </dl>
+    </div>
   );
 }
 

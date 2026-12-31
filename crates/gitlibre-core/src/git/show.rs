@@ -181,6 +181,91 @@ pub async fn get_commit_file_diff_with_old_path(
     blocking(move || diff_file(&repo_path, &commit, &path, old_path.as_deref(), area)).await
 }
 
+/// List files that differ between two revisions.
+///
+/// Either side may be a commit id or [`UNCOMMITTED_COMMIT_ID`] for the working tree.
+pub async fn list_revision_files(
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+) -> CoreResult<Vec<CommitFileChange>> {
+    if !repo_path.exists() {
+        return Err(CoreError::path_not_found(repo_path.display()));
+    }
+    validate_revision(from)?;
+    validate_revision(to)?;
+    if from == UNCOMMITTED_COMMIT_ID && to == UNCOMMITTED_COMMIT_ID {
+        let path = repo_path.to_path_buf();
+        return blocking(move || list_working_tree_files(&path)).await;
+    }
+    let path = repo_path.to_path_buf();
+    let from = from.to_string();
+    let to = to.to_string();
+    blocking(move || {
+        let repo = open_repo(&path)?;
+        let (from, to, invert) = ordered_revision_pair(&from, &to);
+        let diff = revision_diff(&repo, &from, &to, None)?;
+        let files = deltas_to_changes(&diff, None);
+        Ok(if invert { invert_changes(files) } else { files })
+    })
+    .await
+}
+
+/// Unified diff for a single path between two revisions.
+pub async fn get_revision_file_diff(
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+    path: &str,
+    old_path: Option<&str>,
+) -> CoreResult<String> {
+    if !repo_path.exists() {
+        return Err(CoreError::path_not_found(repo_path.display()));
+    }
+    validate_revision(from)?;
+    validate_revision(to)?;
+    validate_path_arg(path)?;
+    if let Some(old) = old_path {
+        validate_path_arg(old)?;
+    }
+    let repo_path = repo_path.to_path_buf();
+    let from = from.to_string();
+    let to = to.to_string();
+    let path = path.to_string();
+    let old_path = old_path.map(str::to_string);
+    blocking(move || revision_diff_file(&repo_path, &from, &to, &path, old_path.as_deref())).await
+}
+
+/// Before/after bytes for a path between two revisions.
+pub async fn get_revision_file_bytes_pair(
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+    path: &str,
+    old_path: Option<&str>,
+    status: &str,
+) -> CoreResult<FileBytesPair> {
+    if !repo_path.exists() {
+        return Err(CoreError::path_not_found(repo_path.display()));
+    }
+    validate_revision(from)?;
+    validate_revision(to)?;
+    validate_path_arg(path)?;
+    if let Some(old) = old_path {
+        validate_path_arg(old)?;
+    }
+    let repo_path = repo_path.to_path_buf();
+    let from = from.to_string();
+    let to = to.to_string();
+    let path = path.to_string();
+    let old_path = old_path.map(str::to_string);
+    let status = status.to_string();
+    blocking(move || {
+        revision_bytes_pair(&repo_path, &from, &to, &path, old_path.as_deref(), &status)
+    })
+    .await
+}
+
 fn diff_file(
     repo_path: &Path,
     commit: &str,
@@ -261,20 +346,279 @@ fn commit_diff<'a>(
     let new_tree = commit.tree().map_err(map_git2)?;
     let old_tree = commit.parent(0).ok().and_then(|parent| parent.tree().ok());
     let mut opts = git2::DiffOptions::new();
-    if let Some((path, old)) = pathspec {
-        opts.disable_pathspec_match(true);
-        opts.pathspec(path);
-        if let Some(old) = old {
-            if old != path {
-                opts.pathspec(old);
-            }
-        }
-    }
+    apply_pathspec(&mut opts, pathspec);
     let mut diff = repo
         .diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut opts))
         .map_err(map_git2)?;
     diff.find_similar(None).map_err(map_git2)?;
     Ok(diff)
+}
+
+fn validate_revision(rev: &str) -> CoreResult<()> {
+    if rev == UNCOMMITTED_COMMIT_ID {
+        return Ok(());
+    }
+    if rev.is_empty() || rev.contains('\0') || rev.starts_with('-') {
+        return Err(CoreError::new(
+            crate::error::ErrorCode::Internal,
+            "Invalid commit id",
+        ));
+    }
+    Ok(())
+}
+
+fn apply_pathspec(opts: &mut git2::DiffOptions, pathspec: Option<(&str, Option<&str>)>) {
+    if let Some((path, old)) = pathspec {
+        opts.disable_pathspec_match(true);
+        opts.pathspec(path);
+        if let Some(old) = old
+            && old != path
+        {
+            opts.pathspec(old);
+        }
+    }
+}
+
+fn peel_commit<'a>(repo: &'a git2::Repository, rev: &str) -> CoreResult<git2::Commit<'a>> {
+    repo.revparse_single(rev)
+        .map_err(map_git2)?
+        .peel_to_commit()
+        .map_err(map_git2)
+}
+
+fn ordered_revision_pair(from: &str, to: &str) -> (String, String, bool) {
+    if from == UNCOMMITTED_COMMIT_ID && to != UNCOMMITTED_COMMIT_ID {
+        (to.to_string(), from.to_string(), true)
+    } else {
+        (from.to_string(), to.to_string(), false)
+    }
+}
+
+fn revision_diff<'a>(
+    repo: &'a git2::Repository,
+    from: &str,
+    to: &str,
+    pathspec: Option<(&str, Option<&str>)>,
+) -> CoreResult<git2::Diff<'a>> {
+    let mut opts = git2::DiffOptions::new();
+    apply_pathspec(&mut opts, pathspec);
+    let mut diff = match (from == UNCOMMITTED_COMMIT_ID, to == UNCOMMITTED_COMMIT_ID) {
+        (true, true) | (true, false) => repo
+            .diff_tree_to_tree(None, None, Some(&mut opts))
+            .map_err(map_git2)?,
+        (false, false) => {
+            let from_commit = peel_commit(repo, from)?;
+            let to_commit = peel_commit(repo, to)?;
+            let old_tree = from_commit.tree().map_err(map_git2)?;
+            let new_tree = to_commit.tree().map_err(map_git2)?;
+            repo.diff_tree_to_tree(Some(&old_tree), Some(&new_tree), Some(&mut opts))
+                .map_err(map_git2)?
+        }
+        (false, true) => {
+            let from_commit = peel_commit(repo, from)?;
+            let old_tree = from_commit.tree().map_err(map_git2)?;
+            opts.include_untracked(true).show_untracked_content(true);
+            repo.diff_tree_to_workdir_with_index(Some(&old_tree), Some(&mut opts))
+                .map_err(map_git2)?
+        }
+    };
+    diff.find_similar(None).map_err(map_git2)?;
+    Ok(diff)
+}
+
+fn invert_changes(files: Vec<CommitFileChange>) -> Vec<CommitFileChange> {
+    files
+        .into_iter()
+        .map(|file| {
+            let status = match file.status.as_str() {
+                "A" | "?" => "D".to_string(),
+                "D" => "A".to_string(),
+                other => other.to_string(),
+            };
+            if file.status == "R" || file.status == "C" {
+                CommitFileChange {
+                    status,
+                    path: file.old_path.clone().unwrap_or_else(|| file.path.clone()),
+                    old_path: Some(file.path),
+                    area: file.area,
+                }
+            } else {
+                CommitFileChange {
+                    status,
+                    path: file.path,
+                    old_path: file.old_path,
+                    area: file.area,
+                }
+            }
+        })
+        .collect()
+}
+
+fn revision_diff_file(
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+    path: &str,
+    old_path: Option<&str>,
+) -> CoreResult<String> {
+    let repo = open_repo(repo_path)?;
+    let (from_ord, to_ord, invert) = ordered_revision_pair(from, to);
+    let (path_ord, old_ord) = if invert {
+        (old_path.unwrap_or(path), Some(path))
+    } else {
+        (path, old_path)
+    };
+    let diff = revision_diff(&repo, &from_ord, &to_ord, Some((path_ord, old_ord)))?;
+    let mut text = diff_to_string(&diff)?;
+    if invert {
+        text = invert_unified_diff(&text);
+    }
+    Ok(fill_revision_added_file_contents(
+        &repo, repo_path, from, to, path, old_path, text,
+    ))
+}
+
+fn invert_unified_diff(patch: &str) -> String {
+    let mut out = String::new();
+    let mut lines = patch.lines().peekable();
+    while let Some(line) = lines.next() {
+        if let Some(rest) = line.strip_prefix("--- ") {
+            if let Some(next) = lines.peek()
+                && next.starts_with("+++ ")
+            {
+                let plus = lines.next().unwrap();
+                out.push_str("--- ");
+                out.push_str(plus.strip_prefix("+++ ").unwrap_or(plus));
+                out.push('\n');
+                out.push_str("+++ ");
+                out.push_str(rest);
+                out.push('\n');
+                continue;
+            }
+        }
+        if line.starts_with("new file mode ") {
+            out.push_str(&line.replacen("new file mode", "deleted file mode", 1));
+            out.push('\n');
+            continue;
+        }
+        if line.starts_with("deleted file mode ") {
+            out.push_str(&line.replacen("deleted file mode", "new file mode", 1));
+            out.push('\n');
+            continue;
+        }
+        if let Some(inverted) = invert_hunk_header(line) {
+            out.push_str(&inverted);
+            out.push('\n');
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('+')
+            && !line.starts_with("+++")
+        {
+            out.push('-');
+            out.push_str(rest);
+            out.push('\n');
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('-')
+            && !line.starts_with("---")
+        {
+            out.push('+');
+            out.push_str(rest);
+            out.push('\n');
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+fn invert_hunk_header(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("@@ ")?;
+    let (ranges, tail) = rest.split_once(" @@")?;
+    let mut parts = ranges.split_whitespace();
+    let old = parts.next()?.strip_prefix('-')?;
+    let new = parts.next()?.strip_prefix('+')?;
+    Some(format!("@@ -{new} +{old} @@{tail}"))
+}
+
+fn fill_revision_added_file_contents(
+    repo: &git2::Repository,
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+    path: &str,
+    old_path: Option<&str>,
+    patch: String,
+) -> String {
+    if patch_has_hunk(&patch) {
+        return patch;
+    }
+    let before_path = old_path.unwrap_or(path);
+    let before = revision_blob(repo, repo_path, from, before_path);
+    let after = revision_blob(repo, repo_path, to, path);
+    if before.is_some() {
+        return patch;
+    }
+    let Some(new_bytes) = after else {
+        return patch;
+    };
+    if !is_text_bytes(&new_bytes) {
+        return patch;
+    }
+    synthesize_added_text_patch(path, &new_bytes, &patch)
+}
+
+fn revision_blob(
+    repo: &git2::Repository,
+    repo_path: &Path,
+    rev: &str,
+    path: &str,
+) -> Option<Vec<u8>> {
+    if rev == UNCOMMITTED_COMMIT_ID {
+        return read_worktree(repo_path, path);
+    }
+    blob_at(repo, &format!("{rev}:{path}"))
+}
+
+fn revision_bytes_pair(
+    repo_path: &Path,
+    from: &str,
+    to: &str,
+    path: &str,
+    old_path: Option<&str>,
+    status: &str,
+) -> CoreResult<FileBytesPair> {
+    let repo = open_repo(repo_path)?;
+    let status_letter = status
+        .chars()
+        .next()
+        .map(|c| c.to_ascii_uppercase())
+        .unwrap_or('M');
+    let want_before = status_letter != 'A';
+    let want_after = status_letter != 'D';
+    let before_path = old_path.unwrap_or(path);
+    let mut pair = FileBytesPair::default();
+    if want_before {
+        pair.before = revision_blob(&repo, repo_path, from, before_path);
+    }
+    if want_after {
+        pair.after = revision_blob(&repo, repo_path, to, path);
+    }
+    if pair.before.is_none() && pair.after.is_none() {
+        return Err(CoreError::process_failed(
+            "Could not load file contents for preview",
+        ));
+    }
+    for side in [&pair.before, &pair.after].into_iter().flatten() {
+        if side.len() > MAX_FILE_PREVIEW_BYTES {
+            return Err(CoreError::new(
+                crate::error::ErrorCode::Internal,
+                format!("File is too large to preview ({} bytes)", side.len()),
+            ));
+        }
+    }
+    Ok(pair)
 }
 
 fn tree_to_index<'a>(
@@ -947,5 +1291,69 @@ mod tests {
         .unwrap();
         assert!(diff.contains("+untracked"), "{diff}");
         assert!(diff.contains("@@"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn revision_diff_between_two_commits() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        let first = testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        let second = testutil::commit_file(&repo, "a.txt", "two\n", "second");
+        testutil::commit_file(&repo, "b.txt", "new\n", "third");
+
+        let files = list_revision_files(&repo_path, &first.to_string(), &second.to_string())
+            .await
+            .unwrap();
+        assert!(files.iter().any(|f| f.path == "a.txt" && f.status == "M"));
+        assert!(!files.iter().any(|f| f.path == "b.txt"));
+
+        let diff = get_revision_file_diff(
+            &repo_path,
+            &first.to_string(),
+            &second.to_string(),
+            "a.txt",
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(diff.contains("-one"), "{diff}");
+        assert!(diff.contains("+two"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn revision_diff_commit_to_worktree_includes_untracked() {
+        let dir = tempdir().unwrap();
+        let repo_path = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let repo = testutil::init_repo(&repo_path);
+        testutil::set_identity(&repo, "Dev", "dev@example.com");
+        let first = testutil::commit_file(&repo, "a.txt", "one\n", "first");
+        std::fs::write(repo_path.join("a.txt"), "dirty\n").unwrap();
+        std::fs::write(repo_path.join("fresh.txt"), "untracked\n").unwrap();
+
+        let files = list_revision_files(&repo_path, &first.to_string(), UNCOMMITTED_COMMIT_ID)
+            .await
+            .unwrap();
+        assert!(files.iter().any(|f| f.path == "a.txt" && f.status == "M"));
+        assert!(
+            files
+                .iter()
+                .any(|f| f.path == "fresh.txt" && (f.status == "?" || f.status == "A"))
+        );
+
+        let diff = get_revision_file_diff(
+            &repo_path,
+            &first.to_string(),
+            UNCOMMITTED_COMMIT_ID,
+            "a.txt",
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(diff.contains("-one"), "{diff}");
+        assert!(diff.contains("+dirty"), "{diff}");
     }
 }

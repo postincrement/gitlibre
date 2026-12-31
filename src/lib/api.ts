@@ -227,6 +227,30 @@ export async function getCommitFileDiff(
   });
 }
 
+export async function listRevisionFiles(
+  id: RepositoryId,
+  from: string,
+  to: string,
+): Promise<CommitFileChange[]> {
+  return invoke<CommitFileChange[]>("list_revision_files", { id, from, to });
+}
+
+export async function getRevisionFileDiff(
+  id: RepositoryId,
+  from: string,
+  to: string,
+  path: string,
+  oldPath?: string | null,
+): Promise<string> {
+  return invoke<string>("get_revision_file_diff", {
+    id,
+    from,
+    to,
+    path,
+    oldPath: oldPath ?? null,
+  });
+}
+
 export interface FilePreview {
   mimeType: string;
   base64: string;
@@ -251,6 +275,24 @@ export async function getCommitFilePreview(
     path,
     oldPath: oldPath ?? null,
     area: area ?? null,
+    status: status ?? null,
+  });
+}
+
+export async function getRevisionFilePreview(
+  id: RepositoryId,
+  from: string,
+  to: string,
+  path: string,
+  oldPath?: string | null,
+  status?: string | null,
+): Promise<FilePreviewPair> {
+  return invoke<FilePreviewPair>("get_revision_file_preview", {
+    id,
+    from,
+    to,
+    path,
+    oldPath: oldPath ?? null,
     status: status ?? null,
   });
 }

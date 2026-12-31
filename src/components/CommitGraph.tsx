@@ -38,13 +38,17 @@ interface CommitGraphProps {
   commits: CommitInfo[];
   branches: BranchInfo[];
   selectedCommitId: string | null;
+  selectedCommitIds?: string[];
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
   error: string | null;
   actionBusy?: boolean;
   onLoadMore: () => void;
-  onSelectCommit: (commit: CommitInfo) => void;
+  onSelectCommit: (
+    commit: CommitInfo,
+    event?: { metaKey: boolean; ctrlKey: boolean },
+  ) => void;
   onCommitAction?: (action: CommitContextAction, commit: CommitInfo) => void;
 }
 
@@ -59,6 +63,7 @@ export function CommitGraph({
   commits,
   branches,
   selectedCommitId,
+  selectedCommitIds,
   loading,
   loadingMore,
   hasMore,
@@ -68,6 +73,12 @@ export function CommitGraph({
   onSelectCommit,
   onCommitAction,
 }: CommitGraphProps) {
+  const selectedIds = useMemo(() => {
+    if (selectedCommitIds && selectedCommitIds.length > 0) {
+      return new Set(selectedCommitIds);
+    }
+    return new Set(selectedCommitId ? [selectedCommitId] : []);
+  }, [selectedCommitId, selectedCommitIds]);
   const layout = useMemo(() => layoutCommitGraph(commits), [commits]);
   const [widths, setWidths] = useState<CommitGraphColumnWidths>(() =>
     loadCommitGraphColumnWidths(workspaceId),
@@ -349,13 +360,13 @@ export function CommitGraph({
 
             {layout.rows.map((row) => {
               const uncommitted = isUncommittedCommit(row.commit);
-              const selected = row.commit.id === selectedCommitId;
+              const selected = selectedIds.has(row.commit.id);
               return (
               <div
                 key={row.commit.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => onSelectCommit(row.commit)}
+                onClick={(e) => onSelectCommit(row.commit, e)}
                 onContextMenu={(e) => openCommitMenu(e, row.commit)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {

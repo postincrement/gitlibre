@@ -19,6 +19,11 @@ import {
   loadSelectedCommit,
   persistSelectedCommit,
 } from "../lib/commitSelection";
+import { isAdditiveSelectEvent } from "../lib/selectionModifiers";
+import {
+  compareCommitInfo,
+  orderCompareEnds,
+} from "../lib/revisionCompare";
 import {
   clampDetailPaneHeight,
   loadDetailPaneHeight,
@@ -78,7 +83,10 @@ export function RepoDetail({
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedCommit, setSelectedCommit] = useState<CommitInfo | null>(null);
+  const [selectedCommits, setSelectedCommits] = useState<CommitInfo[]>([]);
+  const selectedCommitsRef = useRef(selectedCommits);
+  selectedCommitsRef.current = selectedCommits;
+  const selectedCommit = selectedCommits[selectedCommits.length - 1] ?? null;
   const [files, setFiles] = useState<CommitFileChange[]>([]);
   const [filesLoading, setFilesLoading] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -124,10 +132,37 @@ export function RepoDetail({
   const fittedDetailHeight = clampDetailPaneHeight(detailHeight, splitHeight);
 
   const selectCommit = useCallback(
-    (commit: CommitInfo | null) => {
-      setSelectedCommit(commit);
+    (
+      commit: CommitInfo | null,
+      event?: { metaKey: boolean; ctrlKey: boolean },
+    ) => {
+      if (!commit) {
+        setSelectedCommits([]);
+        if (status?.repositoryId) {
+          persistSelectedCommit(status.repositoryId, null);
+        }
+        return;
+      }
+      const prev = selectedCommitsRef.current;
+      let next = [commit];
+      if (event && isAdditiveSelectEvent(event)) {
+        const exists = prev.some((item) => item.id === commit.id);
+        if (exists) {
+          const remaining = prev.filter((item) => item.id !== commit.id);
+          next = remaining.length > 0 ? remaining : prev;
+        } else if (prev.length >= 2) {
+          // Comparison is limited to two revisions: keep the latest and add this one.
+          next = [prev[prev.length - 1]!, commit];
+        } else {
+          next = [...prev, commit];
+        }
+      }
+      setSelectedCommits(next);
       if (status?.repositoryId) {
-        persistSelectedCommit(status.repositoryId, commit?.id ?? null);
+        persistSelectedCommit(
+          status.repositoryId,
+          next[next.length - 1]?.id ?? commit.id,
+        );
       }
     },
     [status?.repositoryId],
@@ -189,7 +224,7 @@ export function RepoDetail({
       setLoading(false);
       setLoadingMore(false);
       setHasMore(false);
-      setSelectedCommit(null);
+      setSelectedCommits([]);
       setFiles([]);
       setWorkingTreeReady(false);
       pendingRestoreRepoRef.current = null;
@@ -198,7 +233,7 @@ export function RepoDetail({
 
     pendingRestoreRepoRef.current = status.repositoryId;
     setWorkingTreeReady(false);
-    setSelectedCommit(null);
+    setSelectedCommits([]);
     setFiles([]);
     void loadInitial(status.repositoryId);
   }, [
@@ -279,6 +314,13 @@ export function RepoDetail({
     () => withUncommittedPseudoCommit(commits, hasUncommittedFiles),
     [commits, hasUncommittedFiles],
   );
+  const revisionCompare = useMemo(
+    () => orderCompareEnds(selectedCommits, graphCommits),
+    [selectedCommits, graphCommits],
+  );
+  const detailCommit = revisionCompare
+    ? compareCommitInfo(revisionCompare)
+    : selectedCommit;
 
   // Restore persisted commit selection after history + working tree are ready.
   useEffect(() => {
@@ -291,7 +333,7 @@ export function RepoDetail({
     if (savedId === UNCOMMITTED_COMMIT_ID) {
       const uncommitted = graphCommits.find(isUncommittedCommit);
       if (uncommitted) {
-        setSelectedCommit(uncommitted);
+        setSelectedCommits([uncommitted]);
         return;
       }
     } else if (savedId) {
@@ -299,26 +341,28 @@ export function RepoDetail({
         (c) => c.id === savedId || c.id.startsWith(savedId),
       );
       if (found) {
-        setSelectedCommit(found);
+        setSelectedCommits([found]);
         return;
       }
-      setSelectedCommit({
-        id: savedId,
-        shortId: savedId.slice(0, 7),
-        parents: [],
-        subject: savedId.slice(0, 7),
-        authorName: "",
-        authorEmail: "",
-        authoredAt: "",
-        refs: [],
-      });
+      setSelectedCommits([
+        {
+          id: savedId,
+          shortId: savedId.slice(0, 7),
+          parents: [],
+          subject: savedId.slice(0, 7),
+          authorName: "",
+          authorEmail: "",
+          authoredAt: "",
+          refs: [],
+        },
+      ]);
       return;
     }
 
     if (contentView === "history") {
       const uncommitted = graphCommits.find(isUncommittedCommit);
       if (uncommitted) {
-        setSelectedCommit(uncommitted);
+        setSelectedCommits([uncommitted]);
         persistSelectedCommit(status.repositoryId, uncommitted.id);
       }
     }
@@ -352,15 +396,18 @@ export function RepoDetail({
   useEffect(() => {
     // Only auto-clear the synthetic uncommitted row when it disappears from the graph.
     // Real commits (e.g. parent links outside the loaded page) may stay selected.
-    if (!selectedCommit || !isUncommittedCommit(selectedCommit)) return;
-    if (graphCommits.some((c) => c.id === selectedCommit.id)) return;
-    setSelectedCommit(null);
-    setFiles([]);
-    setFilesError(null);
-    if (status?.repositoryId) {
-      persistSelectedCommit(status.repositoryId, null);
+    if (!selectedCommits.some(isUncommittedCommit)) return;
+    if (graphCommits.some(isUncommittedCommit)) return;
+    const next = selectedCommits.filter((commit) => !isUncommittedCommit(commit));
+    setSelectedCommits(next);
+    if (next.length === 0) {
+      setFiles([]);
+      setFilesError(null);
+      if (status?.repositoryId) {
+        persistSelectedCommit(status.repositoryId, null);
+      }
     }
-  }, [graphCommits, selectedCommit, status?.repositoryId]);
+  }, [graphCommits, selectedCommits, status?.repositoryId]);
 
   const commitFilesLoadKeyRef = useRef<string | null>(null);
 
@@ -373,7 +420,9 @@ export function RepoDetail({
       return;
     }
 
-    const loadKey = `${status.repositoryId}:${selectedCommit.id}`;
+    const loadKey = revisionCompare
+      ? `${status.repositoryId}:compare:${revisionCompare.from.id}:${revisionCompare.to.id}`
+      : `${status.repositoryId}:${selectedCommit.id}`;
     const showLoading = commitFilesLoadKeyRef.current !== loadKey;
     commitFilesLoadKeyRef.current = loadKey;
 
@@ -385,10 +434,16 @@ export function RepoDetail({
 
     void (async () => {
       try {
-        const list = await api.listCommitFiles(
-          status.repositoryId,
-          selectedCommit.id,
-        );
+        const list = revisionCompare
+          ? await api.listRevisionFiles(
+              status.repositoryId,
+              revisionCompare.from.id,
+              revisionCompare.to.id,
+            )
+          : await api.listCommitFiles(
+              status.repositoryId,
+              selectedCommit.id,
+            );
         if (!cancelled) {
           setFiles(list);
           setFilesLoading(false);
@@ -409,6 +464,8 @@ export function RepoDetail({
     status?.available,
     status?.repositoryId,
     selectedCommit?.id,
+    revisionCompare?.from.id,
+    revisionCompare?.to.id,
     // Quiet-refresh uncommitted files when porcelain counts change (no loading flash).
     status?.workingTree?.modified,
     status?.workingTree?.added,
@@ -416,7 +473,7 @@ export function RepoDetail({
     status?.workingTree?.untracked,
     status?.workingTree?.renamed,
     status?.workingTree?.conflicted,
-    selectedCommit && isUncommittedCommit(selectedCommit) ? worktreeGeneration : 0,
+    selectedCommits.some(isUncommittedCommit) ? worktreeGeneration : 0,
   ]);
 
   const onSplitDrag = useCallback((deltaY: number) => {
@@ -459,7 +516,7 @@ export function RepoDetail({
     pendingRestoreRepoRef.current = status.repositoryId;
     setWorkingTreeReady(false);
     await loadInitial(status.repositoryId);
-    setSelectedCommit(null);
+    setSelectedCommits([]);
     setFiles([]);
     await refreshWorkingTree();
     setWorkingTreeReady(true);
@@ -617,6 +674,7 @@ export function RepoDetail({
             commits={graphCommits}
             branches={branches}
             selectedCommitId={selectedCommit?.id ?? null}
+            selectedCommitIds={selectedCommits.map((commit) => commit.id)}
             loading={loading}
             loadingMore={loadingMore}
             hasMore={hasMore}
@@ -635,14 +693,13 @@ export function RepoDetail({
           <CommitFilesPane
             workspaceId={workspaceId}
             repositoryId={status.repositoryId}
-            commit={selectedCommit}
+            commit={detailCommit}
+            compare={revisionCompare}
             files={files}
             loading={filesLoading}
             error={filesError}
             contentGeneration={
-              selectedCommit && isUncommittedCommit(selectedCommit)
-                ? worktreeGeneration
-                : 0
+              selectedCommits.some(isUncommittedCommit) ? worktreeGeneration : 0
             }
             pushTargetLabel={pushTargetLabel(status)}
             onWorkingTreeChanged={() => void refreshWorkingTree()}
