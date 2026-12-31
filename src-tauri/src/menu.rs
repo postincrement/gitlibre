@@ -171,10 +171,11 @@ pub fn open_workspace_window(app: &AppHandle, intent: &str) -> tauri::Result<()>
         _ => "open",
     };
     let label = format!("ws-{intent}-{}", Uuid::new_v4());
-    WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("GitLibre")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
         .build()?;
+    let _ = window.set_focus();
     Ok(())
 }

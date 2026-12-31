@@ -1,4 +1,6 @@
 mod commands;
+#[cfg(target_os = "macos")]
+mod dock_menu;
 mod dto;
 mod menu;
 mod state;
@@ -27,6 +29,9 @@ pub fn run() {
 
             let app_menu = menu::build_menu(app.handle())?;
             app.set_menu(app_menu)?;
+
+            #[cfg(target_os = "macos")]
+            dock_menu::install(app.handle());
 
             Ok(())
         })
